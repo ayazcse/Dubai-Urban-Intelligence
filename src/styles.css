@@ -88,3 +88,27 @@
 .ifc-capability-strip span{padding:5px 7px;border:1px solid #21423f;border-radius:4px;background:#102b2b;color:#91d8c7;font:8px 'DM Mono'}
 .ifc-footnote{margin:9px 0 0!important}
 @media(max-width:850px){.ifc-layout{grid-template-columns:1fr}.ifc-inspector{border-left:0;border-top:1px solid #22394b}.ifc-element-list{max-height:140px}.ifc-viewport-wrap,.ifc-viewport{min-height:330px}}
+
+
+/* One city viewport with BIM as a contextual dock, not a separate page */
+.city-bim-dock{position:absolute;z-index:6;top:8px;right:8px;bottom:8px;width:min(760px,62%);overflow:auto;padding:10px;background:#081522f5;border:1px solid #3a6575;border-radius:9px;box-shadow:0 18px 55px #0009;backdrop-filter:blur(14px);pointer-events:auto}
+.city-bim-dock-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 2px 9px;border-bottom:1px solid #294153}
+.city-bim-dock-head>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.city-bim-dock-head strong{font:600 9px 'DM Mono';letter-spacing:.7px;color:#73d5d3}
+.city-bim-dock-head small{font-size:9px;color:#a3b7c5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.city-bim-dock-head button{width:27px;height:27px;flex:0 0 27px;border:1px solid #385266;border-radius:5px;background:#102438;color:#dcebf2;font-size:20px;line-height:1;cursor:pointer}
+.city-bim-context{display:flex;flex-direction:column;gap:4px;padding:8px 9px;margin:9px 0;background:#102738;border:1px solid #28505c;border-radius:6px}
+.city-bim-context span{font:8px 'DM Mono';letter-spacing:.7px;color:#69c8c9}
+.city-bim-context b{font:600 10px Manrope;color:#e2edf4}
+.city-bim-context small{font-size:8px;line-height:1.45;color:#91a8b8}
+.city-bim-dock .ifc-workbench{margin:0;padding:0;border:0;background:transparent}
+.city-bim-dock .ifc-workbench-head{margin-bottom:8px}
+.city-bim-dock .ifc-layout{grid-template-columns:minmax(0,1fr) 210px;min-height:315px}
+.city-bim-dock .ifc-viewport-wrap,.city-bim-dock .ifc-viewport{min-height:315px}
+.city-bim-dock .ifc-element-list{max-height:115px}
+.city-bim-dock .ifc-property-panel{min-height:80px}
+.city-bim-dock .ifc-capability-strip{gap:5px}
+.city-bim-dock .ifc-capability-strip span{font-size:7px}
+.city-bim-dock .ifc-footnote{font-size:8px}
+@media(max-width:850px){.city-bim-dock{left:8px;right:8px;width:auto}.city-bim-dock .ifc-layout{grid-template-columns:minmax(0,1fr) 190px}}
+@media(max-width:560px){.city-bim-dock{top:8px;bottom:8px}.city-bim-dock .ifc-layout{grid-template-columns:1fr}.city-bim-dock .ifc-viewport-wrap,.city-bim-dock .ifc-viewport{min-height:230px}.city-bim-dock .ifc-inspector{border-left:0;border-top:1px solid #22394b}}
