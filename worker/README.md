@@ -5,8 +5,12 @@ This worker consumes queued rows from `public.simulation_runs`, downloads the pi
 ## Required environment
 
 - `DATABASE_URL`: Supabase PostgreSQL connection string. Use a server-side secret; never commit it.
-- `SUMO_HOME`: defaults to `/usr/share/sumo` in the provided image.
+- `SUMO_HOME`: defaults to `/usr/share/sumo` in the GitHub Actions runner.
 - Optional `POLL_SECONDS`: queue polling interval (default 8).
+
+## One-shot GitHub Actions execution
+
+The repository workflow `.github/workflows/sumo-worker.yml` runs on pushes to worker files or by manual dispatch. It installs SUMO, sets up Python, then runs the worker with `RUN_ONCE=true` to claim and process exactly one queued simulation. Configure the GitHub Actions repository secret `DATABASE_URL` with the Supabase PostgreSQL connection string. A green workflow with the log message "No queued simulation run found" confirms worker startup and database access only; it does not mean a simulation was executed.
 
 ## Local container test
 
