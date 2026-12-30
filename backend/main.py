@@ -76,6 +76,73 @@ def spatial_summary():
             """)
             return cur.fetchone()
 
+@app.get("/api/v1/analytics/traffic")
+def traffic_analytics(hours: int = 24):
+    """Return hourly and latest-road summaries of persisted provider observations."""
+    if hours < 1 or hours > 168:
+        raise HTTPException(status_code=400, detail="hours must be between 1 and 168")
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                with buckets as (
+                    select generate_series(
+                        date_trunc('hour', now() - ((%s::int - 1) * interval '1 hour')),
+                        date_trunc('hour', now()),
+                        interval '1 hour'
+                    ) as bucket
+                )
+                select
+                    b.bucket,
+                    round(avg(o.speed_kph)::numeric, 1) as avg_speed_kph,
+                    round(avg(nullif(o.properties->>'free_flow_speed_kph', '')::numeric), 1)
+                        as avg_free_flow_speed_kph,
+                    count(o.observed_at)::int as sample_count,
+                    count(distinct o.road_id)::int as roads_observed
+                from buckets b
+                left join public.traffic_observations o
+                    on o.observed_at >= b.bucket
+                   and o.observed_at < b.bucket + interval '1 hour'
+                   and o.observed_at >= now() - (%s::int * interval '1 hour')
+                group by b.bucket
+                order by b.bucket
+            """, (hours, hours))
+            series = cur.fetchall()
+            cur.execute("""
+                select
+                    road_id::text as road_id,
+                    coalesce(properties->>'road_name', 'Unnamed road') as road_name,
+                    properties->>'road_class' as road_class,
+                    speed_kph,
+                    nullif(properties->>'free_flow_speed_kph', '')::numeric
+                        as free_flow_speed_kph,
+                    nullif(properties->>'confidence', '')::numeric as confidence,
+                    coalesce((properties->>'road_closure')::boolean, false) as road_closure,
+                    observed_at,
+                    quality_status
+                from (
+                    select distinct on (road_id)
+                        road_id, speed_kph, properties, observed_at, quality_status
+                    from public.traffic_observations
+                    where observed_at >= now() - (%s::int * interval '1 hour')
+                    order by road_id, observed_at desc
+                ) latest
+                order by observed_at desc
+                limit 40
+            """, (hours,))
+            latest_roads = cur.fetchall()
+    total_observations = sum(int(row["sample_count"] or 0) for row in series)
+    return {
+        "hours": hours,
+        "total_observations": total_observations,
+        "series": series,
+        "latest_roads": latest_roads,
+        "coverage_note": (
+            "Historical TomTom provider observations saved in PostGIS. "
+            "Sampling covers selected major-road points only; it is not full-network coverage."
+        ),
+    }
+
+
 @app.get("/api/v1/roads")
 def list_roads(limit: int = 100):
     if limit < 1 or limit > 500:
