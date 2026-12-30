@@ -266,6 +266,7 @@ import json
 import urllib.parse
 import urllib.request
 import threading
+import time
 from datetime import datetime, timezone
 
 OSM_BBOX = (25.0600, 55.1200, 25.1050, 55.1750)  # south, west, north, east
