@@ -4,6 +4,7 @@ from typing import Any
 
 import psycopg
 from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 from psycopg.rows import dict_row
 
@@ -21,6 +22,13 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+
+class TrafficRouteRequest(BaseModel):
+    origin_lat: float = Field(ge=24.0, le=26.0)
+    origin_lon: float = Field(ge=53.0, le=57.0)
+    destination_lat: float = Field(ge=24.0, le=26.0)
+    destination_lon: float = Field(ge=53.0, le=57.0)
+
 
 def database_connection():
     url = os.getenv("DATABASE_URL")
@@ -743,6 +751,84 @@ def _fetch_tomtom_live_traffic() -> dict[str, Any]:
             _TOMTOM_CACHE["fetched_at"] = observed_at
             _TOMTOM_CACHE["payload"] = payload
     return payload
+
+
+@app.post("/api/v1/traffic/route")
+def calculate_live_traffic_route(request: TrafficRouteRequest):
+    """Calculate a traffic-aware road route using TomTom, keeping the API key server-side."""
+    api_key = os.getenv("TOMTOM_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="TomTom routing is not configured.")
+    origin = (request.origin_lat, request.origin_lon)
+    destination = (request.destination_lat, request.destination_lon)
+    if origin == destination:
+        raise HTTPException(status_code=400, detail="Origin and destination must be different.")
+    # Keep this public pilot endpoint inside the Dubai/UAE operating area.
+    for lat, lon in (origin, destination):
+        if not (24.5 <= lat <= 25.6 and 54.8 <= lon <= 56.0):
+            raise HTTPException(status_code=400, detail="Route points must be within the Dubai pilot region.")
+    locations = f"{origin[0]:.6f},{origin[1]:.6f}:{destination[0]:.6f},{destination[1]:.6f}"
+    query = urllib.parse.urlencode({
+        "key": api_key,
+        "traffic": "true",
+        "routeType": "fastest",
+        "travelMode": "car",
+        "maxAlternatives": 2,
+        "routeRepresentation": "polyline",
+        "sectionType": "traffic",
+    })
+    url = f"https://api.tomtom.com/routing/1/calculateRoute/{locations}/json?{query}"
+    outbound = urllib.request.Request(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "DubaiUrbanIntelligence/0.2"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(outbound, timeout=20) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        if exc.code in (400, 404):
+            raise HTTPException(status_code=422, detail="TomTom could not find a drivable route between these points.") from exc
+        if exc.code in (401, 403):
+            raise HTTPException(status_code=502, detail="TomTom rejected the routing request. Check the provider product entitlement.") from exc
+        raise HTTPException(status_code=502, detail=f"TomTom routing provider returned HTTP {exc.code}.") from exc
+    except (URLError, TimeoutError) as exc:
+        raise HTTPException(status_code=504, detail="TomTom routing did not respond in time.") from exc
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status_code=502, detail="TomTom returned an invalid routing response.") from exc
+
+    routes = []
+    for index, item in enumerate(payload.get("routes", [])[:3]):
+        summary = item.get("summary", {})
+        coordinates = []
+        for leg in item.get("legs", []):
+            for point in leg.get("points", []):
+                try:
+                    coordinates.append([float(point["longitude"]), float(point["latitude"])])
+                except (KeyError, TypeError, ValueError):
+                    continue
+        if len(coordinates) < 2:
+            continue
+        routes.append({
+            "id": index,
+            "geometry": {"type": "LineString", "coordinates": coordinates},
+            "distance_km": round(float(summary.get("lengthInMeters", 0)) / 1000, 2),
+            "travel_time_seconds": int(summary.get("travelTimeInSeconds", 0)),
+            "traffic_delay_seconds": int(summary.get("trafficDelayInSeconds", 0)),
+            "departure_time": summary.get("departureTime"),
+            "arrival_time": summary.get("arrivalTime"),
+        })
+    if not routes:
+        raise HTTPException(status_code=502, detail="TomTom did not return a usable route geometry.")
+    return {
+        "provider": "TomTom Routing API",
+        "data_mode": "traffic_aware_route_estimate",
+        "traffic_enabled": True,
+        "route_count": len(routes),
+        "routes": routes,
+        "observed_at": datetime.now(timezone.utc).isoformat(),
+        "coverage_note": "Provider traffic-aware routing for the selected origin and destination. ETA can change with traffic and provider coverage.",
+    }
 
 
 @app.get("/api/v1/traffic/live")
