@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import maplibregl, { Map as MapLibreMap } from "maplibre-gl";
 const IfcBimViewer = lazy(() => import("./components/IfcBimViewer"));
-import CityVehiclesLayer from "./components/CityVehiclesLayer";
+import type CityVehiclesLayer from "./components/CityVehiclesLayer";
 import { Activity, BarChart3, Building2, ChevronDown, Compass, Layers3, LocateFixed, MapPinned, Menu, Minus, Navigation, Plus, Radio, Route, Search, Settings2, ShieldAlert, ShieldCheck, Timer, Waves, X } from "lucide-react";
 
 const DUBAI: [number, number] = [55.1396, 25.0800];
@@ -242,7 +242,8 @@ export default function App() {
 
           // Georeferenced 3D vehicle meshes render directly in this MapLibre scene.
           // Routes follow imported OSM road geometries; motion is synthetic, not telemetry.
-          const cityVehicles = new CityVehiclesLayer();
+          const { default: CityVehiclesLayerClass } = await import("./components/CityVehiclesLayer");
+          const cityVehicles = new CityVehiclesLayerClass();
           vehicleLayerRef.current = cityVehicles;
           map.addLayer(cityVehicles);
           cityVehicles.setRoadFeatures(roadFeatures);
