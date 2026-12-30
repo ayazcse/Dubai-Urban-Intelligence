@@ -3,7 +3,7 @@ import hmac
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 from psycopg.rows import dict_row
@@ -621,6 +621,11 @@ def list_evacuation_runs(limit: int = 50):
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.error import HTTPError, URLError
 
+_TOMTOM_TILE_CACHE: dict[tuple[int, int, int, str], tuple[float, bytes]] = {}
+_TOMTOM_TILE_CACHE_LOCK = threading.Lock()
+_TOMTOM_TILE_CACHE_TTL_SECONDS = 180
+_TOMTOM_TILE_CACHE_MAX_ITEMS = 1200
+
 _TOMTOM_CACHE: dict[str, Any] = {"fetched_at": None, "payload": None}
 _TOMTOM_CACHE_LOCK = threading.Lock()
 _TOMTOM_CACHE_TTL_SECONDS = 600
@@ -848,6 +853,74 @@ def calculate_live_traffic_route(request: TrafficRouteRequest):
         "observed_at": datetime.now(timezone.utc).isoformat(),
         "coverage_note": "Provider traffic-aware routing for the selected origin and destination. ETA can change with traffic and provider coverage.",
     }
+
+
+@app.get("/api/v1/traffic/tiles/flow/{z}/{x}/{y}")
+def tomtom_traffic_flow_tile(z: int, x: int, y: int, style: str = "dark"):
+    """Secure, short-lived cache proxy for citywide TomTom Orbis live-flow raster tiles."""
+    if not 5 <= z <= 22:
+        raise HTTPException(status_code=400, detail="Traffic tile zoom must be between 5 and 22.")
+    max_index = (1 << z) - 1
+    if not (0 <= x <= max_index and 0 <= y <= max_index):
+        raise HTTPException(status_code=400, detail="Traffic tile x/y is outside the zoom grid.")
+    if style not in ("light", "dark"):
+        raise HTTPException(status_code=400, detail="Traffic tile style must be 'light' or 'dark'.")
+    api_key = os.getenv("TOMTOM_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="TomTom traffic tiles are not configured.")
+    cache_key = (z, x, y, style)
+    now = time.monotonic()
+    with _TOMTOM_TILE_CACHE_LOCK:
+        cached = _TOMTOM_TILE_CACHE.get(cache_key)
+        if cached and now - cached[0] < _TOMTOM_TILE_CACHE_TTL_SECONDS:
+            return Response(
+                content=cached[1],
+                media_type="image/png",
+                headers={"Cache-Control": "public, max-age=120", "X-Traffic-Source": "TomTom Orbis v2", "X-Traffic-Cache": "HIT"},
+            )
+
+    url = (
+        f"https://api.tomtom.com/maps/orbis/traffic/flow/raster/tile/"
+        f"{z}/{x}/{y}?apiVersion=2&style={style}&tileSize=256"
+    )
+    outbound = urllib.request.Request(
+        url,
+        headers={
+            "TomTom-Api-Key": api_key,
+            "TomTom-Api-Version": "2",
+            "Accept": "image/png",
+            "User-Agent": "DubaiUrbanIntelligence/0.2",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(outbound, timeout=12) as response:
+            image_bytes = response.read()
+            content_type = response.headers.get("Content-Type", "")
+            if not content_type.startswith("image/png") or not image_bytes:
+                raise HTTPException(status_code=502, detail="TomTom returned an invalid traffic tile.")
+    except HTTPError as exc:
+        if exc.code in (401, 403):
+            raise HTTPException(status_code=502, detail="TomTom rejected the traffic-tile request; verify API product entitlement.") from exc
+        if exc.code == 429:
+            raise HTTPException(status_code=503, detail="TomTom traffic-tile quota or rate limit has been reached.") from exc
+        raise HTTPException(status_code=502, detail=f"TomTom traffic-tile provider returned HTTP {exc.code}.") from exc
+    except (URLError, TimeoutError) as exc:
+        raise HTTPException(status_code=504, detail="TomTom traffic tile request timed out.") from exc
+
+    with _TOMTOM_TILE_CACHE_LOCK:
+        expired = [key for key, value in _TOMTOM_TILE_CACHE.items() if now - value[0] >= _TOMTOM_TILE_CACHE_TTL_SECONDS]
+        for key in expired:
+            _TOMTOM_TILE_CACHE.pop(key, None)
+        if len(_TOMTOM_TILE_CACHE) >= _TOMTOM_TILE_CACHE_MAX_ITEMS:
+            oldest = min(_TOMTOM_TILE_CACHE, key=lambda key: _TOMTOM_TILE_CACHE[key][0])
+            _TOMTOM_TILE_CACHE.pop(oldest, None)
+        _TOMTOM_TILE_CACHE[cache_key] = (time.monotonic(), image_bytes)
+    return Response(
+        content=image_bytes,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=120", "X-Traffic-Source": "TomTom Orbis v2", "X-Traffic-Cache": "MISS"},
+    )
 
 
 @app.get("/api/v1/traffic/live")
