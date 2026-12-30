@@ -12,3 +12,27 @@
 .simulation-results small{display:block;font:7px 'DM Mono';letter-spacing:.5px;color:#7895a7;margin-bottom:5px}
 .simulation-results b{display:block;font:600 11px Manrope;color:#d9edf1;white-space:nowrap}
 @media(max-width:700px){.simulation-results{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Functional map controls and BIM inspection */
+.tool-active{border-color:#42c9ce!important;color:#e9ffff!important;background:#12323d!important}
+.layer-control-panel{left:14px;bottom:15px;min-width:220px;pointer-events:auto;box-shadow:0 12px 35px #0008}
+.layer-toggle{display:flex;align-items:center;gap:8px;padding:8px 2px;color:#c2d2df;font:10px 'DM Sans';cursor:pointer;border-bottom:1px solid #203246}
+.layer-toggle:last-child{border:0}
+.layer-toggle input{accent-color:#39c4c8;width:14px;height:14px}
+.layer-toggle small{margin-left:auto;color:#d7ac70;font:8px 'DM Mono'}
+.legend-swatch.vehicles{background:#55f0e4;box-shadow:0 0 8px #55f0e4}
+.legend-swatch.traffic{background:#f59e0b}
+.layer-hint{display:flex;align-items:center;gap:7px;color:#a9c4d0;font:9px 'DM Mono'}
+.bim-panel{margin-top:13px;scroll-margin-top:18px}
+.bim-panel>p{font-size:10px;color:#8da1b3;line-height:1.65;max-width:1000px}
+.bim-status-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:12px}
+.bim-status-grid>div{padding:11px;background:#102235;border:1px solid #20394b;border-radius:7px;min-width:0}
+.bim-status-grid small{display:block;font:8px 'DM Mono';letter-spacing:.5px;color:#7895a7;margin-bottom:7px}
+.bim-status-grid b{display:block;font:600 11px Manrope;margin-bottom:5px}
+.bim-status-grid span{display:block;color:#8299aa;font-size:9px;line-height:1.5}
+.selected-asset{display:flex;flex-direction:column;gap:5px;padding:11px 13px;margin-top:10px;border:1px solid #28616a;background:#102b36;border-radius:7px}
+.selected-asset strong{font:600 10px Manrope;color:#6bd2d2}
+.selected-asset span{font-size:11px;color:#e2edf4}
+.selected-asset small{font:9px 'DM Mono';color:#91a9b8}
+@media(max-width:850px){.bim-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.bim-status-grid{grid-template-columns:1fr}.layer-control-panel{left:8px;bottom:8px}}
