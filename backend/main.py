@@ -104,3 +104,176 @@ def list_buildings(limit: int = 100):
                 limit %s
             """, (limit,))
             return cur.fetchall()
+
+
+# One-time, source-attributed OpenStreetMap bootstrap for the pilot corridor.
+# Enable with OSM_BOOTSTRAP_INGEST=true in Render. OSM data is community-mapped
+# reference GIS, not live traffic telemetry. Attribution: © OpenStreetMap contributors.
+import json
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+OSM_BBOX = (25.0600, 55.1200, 25.1050, 55.1750)  # south, west, north, east
+OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+OSM_SOURCE_NAME = "OpenStreetMap – Dubai Marina / Sheikh Zayed Road pilot"
+
+
+def _overpass(query: str) -> list[dict[str, Any]]:
+    payload = urllib.parse.urlencode({"data": query}).encode()
+    request = urllib.request.Request(
+        OVERPASS_URL,
+        data=payload,
+        headers={"User-Agent": "DubaiUrbanIntelligence/0.1 (GIS research prototype)"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=150) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    return data.get("elements", [])
+
+
+def _osm_geojson(element: dict[str, Any], polygon: bool) -> dict[str, Any] | None:
+    coords = [[float(p["lon"]), float(p["lat"])] for p in element.get("geometry", [])]
+    if polygon:
+        if len(coords) < 4 or coords[0] != coords[-1]:
+            return None
+        return {"type": "Polygon", "coordinates": [coords]}
+    if len(coords) < 2:
+        return None
+    return {"type": "LineString", "coordinates": coords}
+
+
+def run_osm_bootstrap() -> dict[str, int]:
+    south, west, north, east = OSM_BBOX
+    bbox = f"{south},{west},{north},{east}"
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("select count(*) as n from public.urban_roads")
+            roads_existing = cur.fetchone()["n"]
+            cur.execute("select count(*) as n from public.urban_buildings")
+            buildings_existing = cur.fetchone()["n"]
+            if roads_existing or buildings_existing:
+                return {"skipped": 1, "roads_existing": roads_existing, "buildings_existing": buildings_existing}
+
+            cur.execute(
+                """insert into public.data_sources
+                   (name, source_type, provider, source_url, license_name, attribution,
+                    is_authorized, metadata)
+                   values (%s, 'gis', 'OpenStreetMap',
+                    'https://www.openstreetmap.org/copyright', 'Open Database License (ODbL)',
+                    '© OpenStreetMap contributors', true,
+                    %s::jsonb)
+                   returning id""",
+                (OSM_SOURCE_NAME, json.dumps({"coverage": "Dubai Marina and Sheikh Zayed Road pilot corridor",
+                  "bbox_south_west_north_east": OSM_BBOX, "data_kind": "community-mapped reference GIS"})),
+            )
+            source_id = cur.fetchone()["id"]
+            cur.execute(
+                """insert into public.ingestion_runs
+                   (data_source_id, status, metadata)
+                   values (%s, 'running', %s::jsonb) returning id""",
+                (source_id, json.dumps({"provider": "Overpass API", "started_by": "Render startup bootstrap"})),
+            )
+            run_id = cur.fetchone()["id"]
+            conn.commit()
+
+    try:
+        roads = _overpass(f'[out:json][timeout:120];way["highway"]({bbox});out body geom;')
+        buildings = _overpass(f'[out:json][timeout:120];way["building"]({bbox});out body geom;')
+        road_rows = []
+        for el in roads:
+            geo = _osm_geojson(el, False)
+            if not geo:
+                continue
+            tags = el.get("tags", {})
+            try:
+                lanes = int(tags["lanes"]) if str(tags.get("lanes", "")).isdigit() else None
+            except Exception:
+                lanes = None
+            oneway = tags.get("oneway")
+            road_rows.append((source_id, str(el["id"]), tags.get("name"),
+                tags.get("highway"), lanes, oneway in ("yes", "1", "true") if oneway is not None else None,
+                json.dumps(geo), json.dumps(tags)))
+
+        building_rows = []
+        for el in buildings:
+            geo = _osm_geojson(el, True)
+            if not geo:
+                continue
+            tags = el.get("tags", {})
+            h = tags.get("height", "")
+            try:
+                height = float(str(h).replace("m", "").strip()) if h else None
+            except ValueError:
+                height = None
+            lv = tags.get("building:levels", "")
+            try:
+                levels = int(float(lv)) if lv else None
+            except ValueError:
+                levels = None
+            building_rows.append((source_id, str(el["id"]), tags.get("name"),
+                tags.get("building"), height, levels, json.dumps(geo), json.dumps(tags)))
+
+        inserted_roads = 0
+        inserted_buildings = 0
+        with database_connection() as conn:
+            with conn.cursor() as cur:
+                if road_rows:
+                    cur.executemany(
+                        """insert into public.urban_roads
+                           (source_id, source_feature_id, name, road_class, lanes, one_way, geom, properties)
+                           values (%s,%s,%s,%s,%s,%s,
+                             extensions.ST_Multi(extensions.ST_GeomFromGeoJSON(%s))::extensions.geometry(MultiLineString,4326),
+                             %s::jsonb)
+                           on conflict (source_id, source_feature_id) do update set
+                             name=excluded.name, road_class=excluded.road_class, lanes=excluded.lanes,
+                             one_way=excluded.one_way, geom=excluded.geom, properties=excluded.properties""",
+                        road_rows,
+                    )
+                    inserted_roads = len(road_rows)
+                if building_rows:
+                    cur.executemany(
+                        """insert into public.urban_buildings
+                           (source_id, source_feature_id, name, building_type, height_m, levels, geom, properties)
+                           values (%s,%s,%s,%s,%s,%s,
+                             extensions.ST_Multi(extensions.ST_GeomFromGeoJSON(%s))::extensions.geometry(MultiPolygon,4326),
+                             %s::jsonb)
+                           on conflict (source_id, source_feature_id) do update set
+                             name=excluded.name, building_type=excluded.building_type,
+                             height_m=excluded.height_m, levels=excluded.levels,
+                             geom=excluded.geom, properties=excluded.properties""",
+                        building_rows,
+                    )
+                    inserted_buildings = len(building_rows)
+                cur.execute(
+                    """update public.ingestion_runs set status='succeeded', finished_at=now(),
+                       records_received=%s, records_inserted=%s,
+                       metadata=metadata || %s::jsonb where id=%s""",
+                    (len(roads) + len(buildings), inserted_roads + inserted_buildings,
+                     json.dumps({"roads_received": len(roads), "buildings_received": len(buildings),
+                       "roads_loaded": inserted_roads, "buildings_loaded": inserted_buildings}), run_id),
+                )
+            conn.commit()
+        return {"roads_loaded": inserted_roads, "buildings_loaded": inserted_buildings}
+    except Exception as exc:
+        with database_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """update public.ingestion_runs set status='failed', finished_at=now(),
+                       error_summary=%s where id=%s""",
+                    (str(exc)[:1500], run_id),
+                )
+            conn.commit()
+        raise
+
+
+@app.on_event("startup")
+def optional_osm_bootstrap() -> None:
+    if os.getenv("OSM_BOOTSTRAP_INGEST", "").lower() != "true":
+        return
+    try:
+        result = run_osm_bootstrap()
+        print("OSM_BOOTSTRAP_RESULT=" + json.dumps(result))
+    except Exception as exc:
+        # Keep the API available even if the public Overpass service is temporarily unavailable.
+        print("OSM_BOOTSTRAP_ERROR=" + str(exc)[:1500])
