@@ -624,7 +624,7 @@ from urllib.error import HTTPError, URLError
 _TOMTOM_CACHE: dict[str, Any] = {"fetched_at": None, "payload": None}
 _TOMTOM_CACHE_LOCK = threading.Lock()
 _TOMTOM_CACHE_TTL_SECONDS = 600
-_TOMTOM_SAMPLE_LIMIT = 6
+_TOMTOM_SAMPLE_LIMIT = 5
 
 
 def _tomtom_flow_sample(road: dict[str, Any], api_key: str) -> dict[str, Any]:
@@ -676,15 +676,24 @@ def _fetch_tomtom_live_traffic() -> dict[str, Any]:
     with database_connection() as conn:
         with conn.cursor() as cur:
             cur.execute("""
-                select id, name, road_class,
-                       ST_Y(ST_PointOnSurface(geom)) as lat,
-                       ST_X(ST_PointOnSurface(geom)) as lon
-                from public.urban_roads
-                where road_class in ('motorway','motorway_link','trunk','trunk_link','primary','primary_link','secondary')
-                order by case road_class
-                    when 'motorway' then 1 when 'trunk' then 2
-                    when 'primary' then 3 when 'secondary' then 4 else 5 end,
-                    ST_Length(geom::extensions.geography) desc
+                with ranked_roads as (
+                    select id, name, road_class,
+                           ST_Y(ST_PointOnSurface(geom)) as lat,
+                           ST_X(ST_PointOnSurface(geom)) as lon,
+                           row_number() over (
+                               partition by road_class
+                               order by ST_Length(geom::extensions.geography) desc, id
+                           ) as class_rank
+                    from public.urban_roads
+                    where road_class in ('motorway','trunk','primary','secondary','tertiary')
+                )
+                select id, name, road_class, lat, lon
+                from ranked_roads
+                where class_rank <= 2
+                order by class_rank,
+                    case road_class
+                        when 'motorway' then 1 when 'trunk' then 2
+                        when 'primary' then 3 when 'secondary' then 4 else 5 end
                 limit %s
             """, (_TOMTOM_SAMPLE_LIMIT,))
             roads = cur.fetchall()
