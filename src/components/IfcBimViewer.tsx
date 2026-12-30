@@ -9,7 +9,7 @@ type EngineState = {
 };
 type ElementRow = { id: number; category: string; name: string };
 
-const SAMPLE_IFC = "https://thatopen.github.io/engine_components/resources/small.ifc";
+const SAMPLE_IFC = "/sample-building.ifc";
 
 function readValue(value: any): string {
   if (value == null) return "—";
@@ -189,9 +189,12 @@ export default function IfcBimViewer() {
         try {
           setModelError("");
           const response = await fetch(SAMPLE_IFC);
-          if (!response.ok) throw new Error("Sample IFC download failed");
+          if (!response.ok) throw new Error(`Bundled sample could not be loaded (HTTP ${response.status}).`);
           const blob = await response.blob();
-          await loadIfcFile(new File([blob], "ThatOpen-small-sample.ifc", { type: "application/x-step" }));
+          if (blob.size < 100 || !(await blob.slice(0, 32).text()).includes("ISO-10303-21")) {
+            throw new Error("The bundled sample file is incomplete or is not a valid IFC STEP file.");
+          }
+          await loadIfcFile(new File([blob], "Sample-Building-IFC2X3.ifc", { type: "application/x-step" }));
         } catch (error) { setModelError(error instanceof Error ? error.message : "Sample IFC unavailable"); }
       }}>Load sample IFC</button>
       <span className="ifc-local-note">Your selected file is parsed in this browser; it is not uploaded to a server.</span>
