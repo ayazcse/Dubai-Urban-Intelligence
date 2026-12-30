@@ -63,11 +63,18 @@ def platform_status():
         "pilot_area": "Dubai Marina and Sheikh Zayed Road corridor",
         "capabilities": {
             "geospatial_database": bool(os.getenv("DATABASE_URL")),
-            "live_traffic": False,
-            "traffic_simulation": False,
-            "bim_ingestion": False,
+            "live_traffic": bool(os.getenv("TOMTOM_API_KEY")),
+            "sumo_simulation_engine": True,
+            "browser_ifc_viewer": True,
+            "server_side_bim_ingestion": False,
         },
-        "data_integrity": "No synthetic measurements are represented as live telemetry.",
+        "operating_limits": {
+            "traffic_coverage": "Selected major-road sample points; not full-network coverage.",
+            "vehicle_positions": "3D road-following preview is synthetic until an authorized fleet feed is connected.",
+            "bim_city_alignment": "Requires an asset IFC model and verified georeference or survey control points.",
+            "emergency_shelters": "No verified shelter inventory is currently loaded.",
+        },
+        "data_integrity": "Synthetic vehicle motion and synthetic SUMO demand are never represented as live telemetry.",
     }
 
 @app.get("/api/v1/summary")
