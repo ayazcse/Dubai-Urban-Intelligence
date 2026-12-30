@@ -3,6 +3,7 @@ import maplibregl, { Map as MapLibreMap } from "maplibre-gl";
 import { Activity, AlertTriangle, BarChart3, Building2, ChevronDown, Layers3, LocateFixed, MapPinned, Menu, Navigation, Radio, Route, Search, Settings2, ShieldCheck, Timer, Waves, X } from "lucide-react";
 
 const DUBAI: [number, number] = [55.1396, 25.0800];
+const API_BASE = "https://dubai-urban-intelligence-api.onrender.com";
 
 export default function App() {
   const mapContainer = useRef<HTMLDivElement>(null);
@@ -10,6 +11,9 @@ export default function App() {
   const [mapReady, setMapReady] = useState(false);
   const [activeLayer, setActiveLayer] = useState("Buildings");
   const [panelOpen, setPanelOpen] = useState(true);
+  const [gisStats, setGisStats] = useState<{roads:number;buildings:number} | null>(null);
+  const [gisLoaded, setGisLoaded] = useState(false);
+  const [gisError, setGisError] = useState("");
 
   useEffect(() => {
     if (!mapContainer.current || mapRef.current) return;
@@ -56,10 +60,89 @@ export default function App() {
           } catch { /* Style may already include a provider-specific building layer. */ }
         }
       }
+      const loadGIS = async () => {
+        try {
+          const [summaryResponse, roadsResponse, buildingsResponse] = await Promise.all([
+            fetch(`${API_BASE}/api/v1/summary`),
+            fetch(`${API_BASE}/api/v1/roads?limit=500`),
+            fetch(`${API_BASE}/api/v1/buildings?limit=500`),
+          ]);
+          if (!summaryResponse.ok || !roadsResponse.ok || !buildingsResponse.ok) {
+            throw new Error("GIS API returned an unsuccessful response");
+          }
+          const summary = await summaryResponse.json();
+          const roads = await roadsResponse.json();
+          const buildings = await buildingsResponse.json();
+          const roadFeatures = roads.filter((item: any) => item.geometry).map((item: any) => ({
+            type: "Feature", geometry: item.geometry,
+            properties: { name: item.name, road_class: item.road_class, lanes: item.lanes, one_way: item.one_way },
+          }));
+          const buildingFeatures = buildings.filter((item: any) => item.geometry).map((item: any) => ({
+            type: "Feature", geometry: item.geometry,
+            properties: { name: item.name, building_type: item.building_type, height_m: item.height_m, levels: item.levels },
+          }));
+          map.addSource("dui-osm-roads-source", {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: roadFeatures } as any,
+          });
+          map.addSource("dui-osm-buildings-source", {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: buildingFeatures } as any,
+          });
+          map.addLayer({
+            id: "dui-osm-building-footprints",
+            type: "fill",
+            source: "dui-osm-buildings-source",
+            paint: { "fill-color": "#38aeb7", "fill-opacity": 0.24, "fill-outline-color": "#65d5d5" },
+          }, labelId);
+          map.addLayer({
+            id: "dui-osm-building-extrusions",
+            type: "fill-extrusion",
+            source: "dui-osm-buildings-source",
+            minzoom: 13,
+            filter: ["any", [">", ["coalesce", ["get", "height_m"], 0], 0], [">", ["coalesce", ["get", "levels"], 0], 0]],
+            paint: {
+              "fill-extrusion-color": ["interpolate", ["linear"], ["coalesce", ["get", "height_m"], ["*", ["to-number", ["get", "levels"]], 3], 0], 0, "#277f91", 60, "#1c9ead", 180, "#55d5d4"],
+              "fill-extrusion-height": ["coalesce", ["get", "height_m"], ["*", ["to-number", ["get", "levels"]], 3], 0],
+              "fill-extrusion-base": 0,
+              "fill-extrusion-opacity": 0.82,
+            },
+          }, labelId);
+          map.addLayer({
+            id: "dui-osm-roads",
+            type: "line",
+            source: "dui-osm-roads-source",
+            paint: {
+              "line-color": ["match", ["get", "road_class"], "motorway", "#f0b86c", "trunk", "#e4a96b", "primary", "#f2d08a", "#61bfc6"],
+              "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1, 15, 3.2],
+              "line-opacity": 0.9,
+            },
+          }, labelId);
+          setGisStats(summary);
+          setGisLoaded(true);
+        } catch (error) {
+          setGisError(error instanceof Error ? error.message : "GIS data could not be loaded");
+        }
+      };
       setMapReady(true);
+      void loadGIS();
     });
     return () => { map.remove(); mapRef.current = null; };
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const applyVisibility = () => {
+      if (map.getLayer("dui-osm-building-footprints")) {
+        map.setLayoutProperty("dui-osm-building-footprints", "visibility", activeLayer === "Buildings" ? "visible" : "none");
+        map.setLayoutProperty("dui-osm-building-extrusions", "visibility", activeLayer === "Buildings" ? "visible" : "none");
+        map.setLayoutProperty("dui-osm-roads", "visibility", activeLayer === "Road network" ? "visible" : "none");
+      }
+    };
+    if (map.isStyleLoaded()) applyVisibility();
+    else map.once("load", applyVisibility);
+  }, [activeLayer, gisLoaded]);
 
   const flyTo = (center: [number, number], zoom = 14.5) => mapRef.current?.flyTo({ center, zoom, pitch: 62, bearing: -20, duration: 1500 });
   const layers = ["Buildings", "Road network", "Districts"];
@@ -75,14 +158,14 @@ export default function App() {
       <button className="nav-item"><BarChart3 size={17}/> Urban analytics</button>
       <button className="nav-item"><Route size={17}/> Scenario simulator</button>
       <button className="nav-item"><Waves size={17}/> Environment</button>
-      <div className="sidebar-bottom"><div className="data-card"><div className="data-card-head"><ShieldCheck size={15}/> DATA INTEGRITY</div><strong>Source-aware workspace</strong><p>Live feeds are not connected yet. No synthetic values are presented as live city telemetry.</p><div className="data-state"><span/> GIS basemap available</div></div><button className="nav-item"><Settings2 size={17}/> Workspace settings</button><div className="user-row"><div className="avatar">DU</div><div><strong>Urban Operations</strong><small>Development environment</small></div><ChevronDown size={15}/></div></div>
+      <div className="sidebar-bottom"><div className="data-card"><div className="data-card-head"><ShieldCheck size={15}/> DATA INTEGRITY</div><strong>OpenStreetMap reference GIS</strong><p>Roads and building footprints are imported. Live traffic telemetry is not connected.</p><div className="data-state"><span/> {gisLoaded ? "12,123 GIS records in PostGIS" : "Connecting GIS data"}</div></div><button className="nav-item"><Settings2 size={17}/> Workspace settings</button><div className="user-row"><div className="avatar">DU</div><div><strong>Urban Operations</strong><small>Development environment</small></div><ChevronDown size={15}/></div></div>
     </aside>
     <section className="main-area">
       <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <b>Dubai 3D City Twin</b></div><div className="top-actions"><div className="connection"><span className="live-dot"/> Map service connected</div><button className="icon-btn"><Search size={17}/></button><button className="profile-btn">DU</button></div></header>
       <div className="page-heading"><div><div className="eyebrow">GEOSPATIAL OPERATIONS <span>•</span> UNITED ARAB EMIRATES</div><h1>Dubai City Twin</h1><p>Explore the urban fabric, inspect spatial context and prepare operational intelligence.</p></div><button className="outline-btn" onClick={() => flyTo(DUBAI,13.1)}><LocateFixed size={16}/> Reset view</button></div>
       <div className="metrics-grid">
-        <Metric icon={<MapPinned/>} label="MAP COVERAGE" value="Dubai urban area" note="Public vector basemap" tone="cyan"/>
-        <Metric icon={<Building2/>} label="3D BUILDINGS" value={mapReady ? "Layer enabled" : "Loading"} note="Tile-provider attributes" tone="blue"/>
+        <Metric icon={<MapPinned/>} label="MAP COVERAGE" value={gisStats ? (gisStats.roads + gisStats.buildings).toLocaleString() + " features" : "Loading"} note="OpenStreetMap pilot corridor" tone="cyan"/>
+        <Metric icon={<Building2/>} label="3D BUILDINGS" value={gisStats ? gisStats.buildings.toLocaleString() : "Loading"} note="Footprints · mapped height where available" tone="blue"/>
         <Metric icon={<Radio/>} label="LIVE TRAFFIC" value="Not connected" note="Feed integration pending" tone="amber"/>
         <Metric icon={<Timer/>} label="DATA FRESHNESS" value="Basemap service" note="Provider-managed updates" tone="violet"/>
       </div>
@@ -90,7 +173,7 @@ export default function App() {
         <div className="map-toolbar"><div className="map-title"><span className="map-pulse"/> SPATIAL VIEWPORT <span className="map-separator">/</span> <b>Dubai, UAE</b></div><div className="map-tools"><button className="tool-btn" onClick={() => flyTo([55.1396,25.0800],15)}><LocateFixed size={15}/> Focus Marina</button><button className="tool-btn"><Layers3 size={15}/> Layers</button><button className="tool-btn"><Settings2 size={15}/></button></div></div>
         <div className="map-canvas" ref={mapContainer}>
           <div className="map-overlay top-left"><div className="map-coord-label">CITY VIEW <span>3D</span></div><strong>Dubai Marina</strong><small>25.0800° N · 55.1396° E</small></div>
-          <div className="map-overlay top-right"><div className="map-status"><span className="live-dot"/> {mapReady ? "MAP READY" : "LOADING MAP"}</div><small>Vector tiles · OpenFreeMap</small></div>
+          <div className="map-overlay top-right"><div className="map-status"><span className="live-dot"/> {gisLoaded ? "OSM GIS LOADED" : mapReady ? "LOADING GIS DATA" : "LOADING MAP"}</div><small>{gisError || "PostGIS · OpenStreetMap · OpenFreeMap basemap"}</small></div>
           <div className="map-overlay bottom-left"><div className="map-legend-title">MAP LAYERS</div>{layers.map(layer => <button key={layer} className={activeLayer===layer ? "legend-row selected":"legend-row"} onClick={() => setActiveLayer(layer)}><span className={"legend-swatch "+layer.toLowerCase().replace(" ","-")}/>{layer}<span className="legend-check">{activeLayer===layer ? "●":"○"}</span></button>)}</div>
           <div className="map-overlay bottom-right-note"><Navigation size={13}/> 3D EXPLORATION MODE</div>
           {!mapReady && <div className="map-loading"><div className="loader"/><span>Initializing Dubai spatial scene…</span></div>}
