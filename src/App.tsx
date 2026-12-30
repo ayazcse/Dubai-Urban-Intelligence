@@ -14,6 +14,18 @@ export default function App() {
   const [gisStats, setGisStats] = useState<{roads:number;buildings:number} | null>(null);
   const [gisLoaded, setGisLoaded] = useState(false);
   const [gisError, setGisError] = useState("");
+  const [trafficScenarios, setTrafficScenarios] = useState<Array<{id:string;name:string;description:string|null;scenario_config:Record<string,unknown>}>>([]);
+  const [trafficScenarioError, setTrafficScenarioError] = useState("");
+
+  useEffect(() => {
+    fetch(`${API_BASE}/api/v1/traffic/scenarios`)
+      .then((response) => {
+        if (!response.ok) throw new Error("Scenario API unavailable");
+        return response.json();
+      })
+      .then((data) => setTrafficScenarios(Array.isArray(data) ? data : []))
+      .catch((error) => setTrafficScenarioError(error instanceof Error ? error.message : "Scenario list unavailable"));
+  }, []);
 
   useEffect(() => {
     if (!mapContainer.current || mapRef.current) return;
@@ -175,6 +187,7 @@ export default function App() {
       </section>
       <div className="bottom-grid">
         <section className="info-panel"><div className="panel-heading"><div><span className="eyebrow">CURRENT FOCUS</span><h3>Dubai Marina Corridor</h3></div><button className="text-btn" onClick={() => flyTo([55.1396,25.0800],15)}>Explore <Navigation size={13}/></button></div><p>Initial pilot geography for road-network analysis, traffic simulation and infrastructure context. Operational traffic measurements will appear only after a verified feed or calibrated simulation is connected.</p><div className="panel-tags"><span><MapPinned size={12}/> GIS context</span><span><Building2 size={12}/> 3D building context</span><span><AlertTriangle size={12}/> Traffic feed pending</span></div></section>
+        <section className="info-panel scenario-panel"><div className="panel-heading"><div><span className="eyebrow">TRAFFIC INTELLIGENCE</span><h3>Simulation scenarios</h3></div><span className="status-pill">{trafficScenarios.length} CONFIGURED</span></div>{trafficScenarioError ? <p>{trafficScenarioError}</p> : trafficScenarios.length === 0 ? <p>Loading scenario library…</p> : trafficScenarios.map((scenario) => { const cfg = scenario.scenario_config ?? {}; return <div className="scenario-item" key={scenario.id}><strong>{scenario.name}</strong><p>{scenario.description}</p><div className="scenario-meta"><span>{String(cfg.vehicle_count ?? "—")} vehicles</span><span>{String(cfg.duration_seconds ?? "—")} sec</span><span className="pending">Worker pending</span></div></div>; })}<p className="scenario-footnote">Demand is synthetic. Results are not live traffic observations.</p></section>
         <section className="info-panel system-panel"><div className="panel-heading"><div><span className="eyebrow">SYSTEM STATUS</span><h3>Platform services</h3></div><span className="status-pill">FOUNDATION</span></div><div className="service-row"><span>Web map & vector tiles</span><b className="ok">Available</b></div><div className="service-row"><span>Spatial database / PostGIS</span><b className={gisLoaded ? "ok" : "pending"}>{gisLoaded ? "Connected" : "Connecting"}</b></div><div className="service-row"><span>OSM GIS layers</span><b className={gisLoaded ? "ok" : "pending"}>{gisLoaded ? "Loaded" : "Loading"}</b></div><div className="service-row"><span>SUMO simulation worker</span><b className="pending">Not connected</b></div><div className="service-row"><span>IFC / BIM ingestion</span><b className="pending">Not connected</b></div></section>
       </div>
       <footer> DUBAI URBAN INTELLIGENCE <span>•</span> GIS PILOT 0.2.0 <span>•</span> MAP DATA © OPENFREEMAP / OPENSTREETMAP CONTRIBUTORS</footer>
