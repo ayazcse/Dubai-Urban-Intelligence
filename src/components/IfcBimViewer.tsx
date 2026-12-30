@@ -148,7 +148,7 @@ export default function IfcBimViewer() {
     setActiveCategory(category);
     setSelectedElement(null);
     const engine = engineRef.current;
-    const model = engine ? [...engine.fragments.list].map((entry: any) => entry[1]).at(-1) : null;
+    const model = engine ? (() => { const models = [...engine.fragments.list].map((entry: any) => entry[1]); return models[models.length - 1] ?? null; })() : null;
     if (!model || !category) return;
     try { await loadCategoryItems(model, category, setElements); }
     catch (error) { setModelError(error instanceof Error ? error.message : "Could not read IFC category"); }
