@@ -16,6 +16,8 @@ export default function App() {
   const [gisError, setGisError] = useState("");
   const [trafficScenarios, setTrafficScenarios] = useState<Array<{id:string;name:string;description:string|null;scenario_config:Record<string,unknown>}>>([]);
   const [trafficScenarioError, setTrafficScenarioError] = useState("");
+  const [trafficRuns, setTrafficRuns] = useState<Array<{id:string;scenario_id:string;scenario_name:string;status:string;requested_at:string;metrics?:Array<{metric_name:string;metric_value:number;unit:string}>}>>([]);
+  const [trafficRunsError, setTrafficRunsError] = useState("");
   const [emergencyScenarios, setEmergencyScenarios] = useState<Array<{id:string;name:string;hazard_type:string;description:string|null;scenario_config:Record<string,unknown>}>>([]);
   const [emergencyError, setEmergencyError] = useState("");
 
@@ -27,6 +29,28 @@ export default function App() {
       })
       .then((data) => setTrafficScenarios(Array.isArray(data) ? data : []))
       .catch((error) => setTrafficScenarioError(error instanceof Error ? error.message : "Scenario list unavailable"));
+  }, []);
+
+  useEffect(() => {
+    const loadTrafficRuns = async () => {
+      try {
+        const response = await fetch(`${API_BASE}/api/v1/traffic/runs?limit=20`);
+        if (!response.ok) throw new Error("Simulation run history unavailable");
+        const runs = await response.json();
+        const enriched = await Promise.all((Array.isArray(runs) ? runs : []).map(async (run: {id:string;scenario_id:string;scenario_name:string;status:string;requested_at:string}) => {
+          try {
+            const resultResponse = await fetch(`${API_BASE}/api/v1/traffic/runs/${run.id}/metrics`);
+            if (!resultResponse.ok) return run;
+            const result = await resultResponse.json();
+            return { ...run, metrics: Array.isArray(result.metrics) ? result.metrics : [] };
+          } catch { return run; }
+        }));
+        setTrafficRuns(enriched);
+      } catch (error) {
+        setTrafficRunsError(error instanceof Error ? error.message : "Simulation results unavailable");
+      }
+    };
+    void loadTrafficRuns();
   }, []);
 
   useEffect(() => {
@@ -260,8 +284,8 @@ export default function App() {
       </section>
       <div className="bottom-grid">
         <section className="info-panel"><div className="panel-heading"><div><span className="eyebrow">CURRENT FOCUS</span><h3>Dubai Marina Corridor</h3></div><button className="text-btn" onClick={() => flyTo([55.1396,25.0800],15)}>Explore <Navigation size={13}/></button></div><p>Initial pilot geography for road-network analysis, traffic simulation and infrastructure context. Operational traffic measurements will appear only after a verified feed or calibrated simulation is connected.</p><div className="panel-tags"><span><MapPinned size={12}/> GIS context</span><span><Building2 size={12}/> 3D building context</span><span><AlertTriangle size={12}/> Traffic feed pending</span></div></section>
-        <section className="info-panel scenario-panel"><div className="panel-heading"><div><span className="eyebrow">TRAFFIC INTELLIGENCE</span><h3>Simulation scenarios</h3></div><span className="status-pill">{trafficScenarios.length} CONFIGURED</span></div>{trafficScenarioError ? <p>{trafficScenarioError}</p> : trafficScenarios.length === 0 ? <p>Loading scenario library…</p> : trafficScenarios.map((scenario) => { const cfg = scenario.scenario_config ?? {}; return <div className="scenario-item" key={scenario.id}><strong>{scenario.name}</strong><p>{scenario.description}</p><div className="scenario-meta"><span>{String(cfg.vehicle_count ?? "—")} vehicles</span><span>{String(cfg.duration_seconds ?? "—")} sec</span><span className="pending">Worker pending</span></div></div>; })}<p className="scenario-footnote">Demand is synthetic. Results are not live traffic observations.</p></section>
-        <section className="info-panel system-panel"><div className="panel-heading"><div><span className="eyebrow">SYSTEM STATUS</span><h3>Platform services</h3></div><span className="status-pill">FOUNDATION</span></div><div className="service-row"><span>Web map & vector tiles</span><b className="ok">Available</b></div><div className="service-row"><span>Spatial database / PostGIS</span><b className={gisLoaded ? "ok" : "pending"}>{gisLoaded ? "Connected" : "Connecting"}</b></div><div className="service-row"><span>OSM GIS layers</span><b className={gisLoaded ? "ok" : "pending"}>{gisLoaded ? "Loaded" : "Loading"}</b></div><div className="service-row"><span>SUMO simulation worker</span><b className="pending">Not connected</b></div><div className="service-row"><span>IFC / BIM ingestion</span><b className="pending">Not connected</b></div></section>
+        <section className="info-panel scenario-panel"><div className="panel-heading"><div><span className="eyebrow">TRAFFIC INTELLIGENCE</span><h3>Simulation scenarios</h3></div><span className="status-pill">{trafficScenarios.length} CONFIGURED</span></div>{trafficScenarioError ? <p>{trafficScenarioError}</p> : trafficScenarios.length === 0 ? <p>Loading scenario library…</p> : trafficScenarios.map((scenario) => { const cfg = scenario.scenario_config ?? {}; const run = trafficRuns.find((item) => item.scenario_id === scenario.id); const metric = (name:string) => run?.metrics?.find((item) => item.metric_name === name); return <div className="scenario-item" key={scenario.id}><strong>{scenario.name}</strong><p>{scenario.description}</p><div className="scenario-meta"><span>{String(cfg.vehicle_count ?? "—")} vehicles requested</span><span>{String(cfg.duration_seconds ?? "—")} sec</span><span className={run?.status === "succeeded" ? "success" : "pending"}>{run ? run.status.toUpperCase() : trafficRunsError ? "Results unavailable" : "Awaiting run"}</span></div>{run?.status === "succeeded" && <div className="simulation-results"><div><small>COMPLETED</small><b>{metric("completed_vehicles") ? Number(metric("completed_vehicles")?.metric_value).toLocaleString() : "—"}</b></div><div><small>AVG SPEED</small><b>{metric("mean_speed") ? Number(metric("mean_speed")?.metric_value).toFixed(1) + " km/h" : "—"}</b></div><div><small>TRAVEL TIME</small><b>{metric("mean_travel_time") ? Math.round(Number(metric("mean_travel_time")?.metric_value)) + " sec" : "—"}</b></div><div><small>WAITING</small><b>{metric("mean_waiting_time") ? Number(metric("mean_waiting_time")?.metric_value).toFixed(1) + " sec" : "—"}</b></div></div>}</div>; })}<p className="scenario-footnote">SUMO results use synthetic demand and OpenStreetMap reference roads; they are not live traffic observations.</p></section>
+        <section className="info-panel system-panel"><div className="panel-heading"><div><span className="eyebrow">SYSTEM STATUS</span><h3>Platform services</h3></div><span className="status-pill">FOUNDATION</span></div><div className="service-row"><span>Web map & vector tiles</span><b className="ok">Available</b></div><div className="service-row"><span>Spatial database / PostGIS</span><b className={gisLoaded ? "ok" : "pending"}>{gisLoaded ? "Connected" : "Connecting"}</b></div><div className="service-row"><span>OSM GIS layers</span><b className={gisLoaded ? "ok" : "pending"}>{gisLoaded ? "Loaded" : "Loading"}</b></div><div className="service-row"><span>SUMO simulation worker</span><b className="ok">One-shot worker verified</b></div><div className="service-row"><span>IFC / BIM ingestion</span><b className="pending">Not connected</b></div></section>
       </div>
       <section className="info-panel emergency-panel" id="emergency-panel"><div className="panel-heading"><div><span className="eyebrow">CIVILIAN SAFETY & RESILIENCE</span><h3>Emergency & evacuation planning</h3></div><span className="status-pill">FOUNDATION</span></div><p>Scenario templates for fire, flood, air-raid warning sheltering and infrastructure disruption. These are planning templates, not validated evacuation outputs.</p>{emergencyError ? <p className="pending">{emergencyError}</p> : emergencyScenarios.length === 0 ? <p>Loading emergency scenario library…</p> : <div className="emergency-scenario-grid">{emergencyScenarios.map((scenario) => <div className="emergency-scenario" key={scenario.id}><div className="emergency-type">{scenario.hazard_type.replace(/_/g," ").toUpperCase()}</div><strong>{scenario.name}</strong><p>{scenario.description}</p><span className="pending">Awaiting verified inputs & simulation engine</span></div>)}</div>}<div className="emergency-boundary"><ShieldCheck size={15}/><span>Verified shelter locations, capacities, official warning zones and building floor plans are required. No shelters or live alerts are currently represented as verified.</span></div></section>
       <footer> DUBAI URBAN INTELLIGENCE <span>•</span> GIS PILOT 0.2.0 <span>•</span> MAP DATA © OPENFREEMAP / OPENSTREETMAP CONTRIBUTORS</footer>
