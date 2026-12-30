@@ -30,6 +30,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    fetch(`${API_BASE}/api/v1/emergency/scenarios`)
+      .then((response) => { if (!response.ok) throw new Error("Emergency API unavailable"); return response.json(); })
+      .then((data) => setEmergencyScenarios(Array.isArray(data) ? data : []))
+      .catch((error) => setEmergencyError(error instanceof Error ? error.message : "Emergency scenarios unavailable"));
+  }, []);
+
+  useEffect(() => {
     if (!mapContainer.current || mapRef.current) return;
     const map = new maplibregl.Map({
       container: mapContainer.current,
