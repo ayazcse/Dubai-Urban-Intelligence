@@ -17,6 +17,7 @@ SUMO_HOME = Path(os.getenv("SUMO_HOME", "/usr/share/sumo"))
 TOOLS = SUMO_HOME / "tools"
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 POLL_SECONDS = int(os.getenv("POLL_SECONDS", "8"))
+RUN_ONCE = os.getenv("RUN_ONCE", "false").lower() == "true"
 STOP = False
 
 
@@ -176,21 +177,34 @@ def save_failure(run_id, exc):
         """, (str(exc)[:1500], run_id))
 
 
+def process_claimed(run):
+    try:
+        print(f"Running simulation {run['id']}", flush=True)
+        metrics = process_run(run)
+        save_success(run["id"], metrics)
+        print(f"Simulation {run['id']} completed: {metrics}", flush=True)
+    except Exception as exc:
+        save_failure(run["id"], exc)
+        print(f"Simulation {run['id']} failed: {exc}", flush=True)
+        if RUN_ONCE:
+            raise
+
+
 def main():
     print("SUMO worker started; waiting for queued simulation runs.", flush=True)
+    if RUN_ONCE:
+        run = claim_one()
+        if not run:
+            print("No queued simulation run found; exiting.", flush=True)
+            return
+        process_claimed(run)
+        return
     while not STOP:
         run = claim_one()
         if not run:
             time.sleep(POLL_SECONDS)
             continue
-        try:
-            print(f"Running simulation {run['id']}", flush=True)
-            metrics = process_run(run)
-            save_success(run["id"], metrics)
-            print(f"Simulation {run['id']} completed: {metrics}", flush=True)
-        except Exception as exc:
-            save_failure(run["id"], exc)
-            print(f"Simulation {run['id']} failed: {exc}", flush=True)
+        process_claimed(run)
 
 
 if __name__ == "__main__":
