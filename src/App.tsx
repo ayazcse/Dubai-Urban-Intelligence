@@ -162,6 +162,27 @@ export default function App() {
             source: "dui-osm-buildings-source",
             paint: { "fill-color": "#38aeb7", "fill-opacity": 0.24, "fill-outline-color": "#65d5d5" },
           }, labelId);
+          const inspectBuilding = (event: maplibregl.MapMouseEvent) => {
+            const feature = map.queryRenderedFeatures(event.point, { layers: ["dui-osm-building-footprints"] })[0];
+            if (!feature) return;
+            const props = feature.properties ?? {};
+            setSelectedAsset(props as Record<string, unknown>);
+            const card = document.createElement("div");
+            card.style.cssText = "font:12px/1.55 system-ui;min-width:190px;color:#102033";
+            const heading = document.createElement("strong");
+            heading.textContent = String(props.name || props.building || "Mapped building");
+            card.appendChild(heading);
+            const details = document.createElement("div");
+            details.textContent = "Height: " + String(props.height_m || props.height || "not mapped") + " · Levels: " + String(props.levels || "not mapped");
+            card.appendChild(details);
+            const source = document.createElement("small");
+            source.textContent = "OpenStreetMap GIS attributes · not an IFC/BIM model";
+            card.appendChild(source);
+            new maplibregl.Popup({ maxWidth: "280px" }).setLngLat(event.lngLat).setDOMContent(card).addTo(map);
+          };
+          map.on("click", "dui-osm-building-footprints", inspectBuilding);
+          map.on("mouseenter", "dui-osm-building-footprints", () => { map.getCanvas().style.cursor = "pointer"; });
+          map.on("mouseleave", "dui-osm-building-footprints", () => { map.getCanvas().style.cursor = ""; });
           map.addLayer({
             id: "dui-osm-building-extrusions",
             type: "fill-extrusion",
