@@ -523,7 +523,7 @@ export default function App() {
             <label className="layer-toggle"><input type="checkbox" checked={showRoads} onChange={e=>setShowRoads(e.target.checked)}/> <span className="legend-swatch road-network"/> Road network</label>
             <label className="layer-toggle"><input type="checkbox" checked={showVehicles} onChange={e=>setShowVehicles(e.target.checked)}/> <span className="legend-swatch vehicles"/> 3D moving cars <small>speed-conditioned preview</small></label>
             <label className="layer-toggle"><input type="checkbox" checked={showTraffic} onChange={e=>setShowTraffic(e.target.checked)}/> <span className="legend-swatch traffic"/> TomTom traffic points</label>
-            <label className="layer-toggle"><input type="checkbox" checked={showNetworkTraffic} onChange={e=>setShowNetworkTraffic(e.target.checked)}/> <span className="legend-swatch traffic"/> TomTom live network flow <small>all mapped roads · tile feed</small></label>
+            <label className="layer-toggle"><input type="checkbox" checked={showNetworkTraffic} onChange={e=>setShowNetworkTraffic(e.target.checked)}/> <span className="legend-swatch traffic"/> TomTom live network flow <small>Orbis provider traffic tiles</small></label>
           </div>}
           {!layersOpen && <div className="map-overlay bottom-left layer-hint"><Layers3 size={13}/> Use Layers to switch map data</div>}
           <div className="map-overlay bottom-right-note"><Navigation size={13}/> {camera3D?"3D":"2D"} EXPLORATION MODE · {showBim3D?"3D MASSING ON":"3D MASSING OFF"}</div>
