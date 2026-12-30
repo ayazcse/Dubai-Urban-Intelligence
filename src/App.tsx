@@ -315,7 +315,15 @@ export default function App() {
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !routeData) return;
+    if (!map || !mapReady) return;
+    if (!routeData) {
+      if (map.getLayer("dui-live-route-stop-circles")) map.removeLayer("dui-live-route-stop-circles");
+      if (map.getLayer("dui-live-route-line")) map.removeLayer("dui-live-route-line");
+      if (map.getLayer("dui-live-route-casing")) map.removeLayer("dui-live-route-casing");
+      if (map.getSource("dui-live-route-stops")) map.removeSource("dui-live-route-stops");
+      if (map.getSource("dui-live-route-source")) map.removeSource("dui-live-route-source");
+      return;
+    }
     const routeFeatures = routeData.routes.map((route) => ({
       type: "Feature",
       geometry: route.geometry,
@@ -323,8 +331,15 @@ export default function App() {
     }));
     const routeCollection = { type: "FeatureCollection", features: routeFeatures } as any;
     const routeSource = map.getSource("dui-live-route-source") as maplibregl.GeoJSONSource | undefined;
-    if (routeSource) routeSource.setData(routeCollection);
-    else {
+    const stopCollection = { type: "FeatureCollection", features: [
+      { type: "Feature", geometry: { type: "Point", coordinates: routeData.origin }, properties: { label: "START" } },
+      { type: "Feature", geometry: { type: "Point", coordinates: routeData.destination }, properties: { label: "DESTINATION" } },
+    ] } as any;
+    if (routeSource) {
+      routeSource.setData(routeCollection);
+      const stopSource = map.getSource("dui-live-route-stops") as maplibregl.GeoJSONSource | undefined;
+      stopSource?.setData(stopCollection);
+    } else {
       map.addSource("dui-live-route-source", { type: "geojson", data: routeCollection });
       map.addLayer({
         id: "dui-live-route-casing", type: "line", source: "dui-live-route-source",
@@ -338,13 +353,7 @@ export default function App() {
           "line-opacity": 0.98,
         },
       });
-      map.addSource("dui-live-route-stops", {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: [
-          { type: "Feature", geometry: { type: "Point", coordinates: routeData.origin }, properties: { label: "START" } },
-          { type: "Feature", geometry: { type: "Point", coordinates: routeData.destination }, properties: { label: "DESTINATION" } },
-        ] },
-      });
+      map.addSource("dui-live-route-stops", { type: "geojson", data: stopCollection });
       map.addLayer({
         id: "dui-live-route-stop-circles", type: "circle", source: "dui-live-route-stops",
         paint: { "circle-radius": 7, "circle-color": ["match", ["get", "label"], "START", "#39d7d0", "#efb866"], "circle-stroke-color": "#07131f", "circle-stroke-width": 2 },
