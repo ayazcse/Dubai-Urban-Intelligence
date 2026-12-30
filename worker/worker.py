@@ -132,8 +132,8 @@ def claim_one():
                 join public.traffic_scenarios s on s.id = r.scenario_id
                 where r.status = 'queued'
                 order by r.requested_at
-                for update of r skip locked
                 limit 1
+                for update of r skip locked
             """).fetchone()
             if not row:
                 return None
