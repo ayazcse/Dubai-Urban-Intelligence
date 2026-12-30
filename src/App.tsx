@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import maplibregl, { Map as MapLibreMap } from "maplibre-gl";
-import { Activity, AlertTriangle, BarChart3, Building2, ChevronDown, Layers3, LocateFixed, MapPinned, Menu, Navigation, Radio, Route, Search, Settings2, ShieldCheck, Timer, Waves, X } from "lucide-react";
+import { Activity, AlertTriangle, BarChart3, Building2, ChevronDown, Layers3, LocateFixed, MapPinned, Menu, Navigation, Radio, Route, Search, Settings2, ShieldAlert, ShieldCheck, Timer, Waves, X } from "lucide-react";
 
 const DUBAI: [number, number] = [55.1396, 25.0800];
 const API_BASE = "https://dubai-urban-intelligence-api.onrender.com";
@@ -16,6 +16,8 @@ export default function App() {
   const [gisError, setGisError] = useState("");
   const [trafficScenarios, setTrafficScenarios] = useState<Array<{id:string;name:string;description:string|null;scenario_config:Record<string,unknown>}>>([]);
   const [trafficScenarioError, setTrafficScenarioError] = useState("");
+  const [emergencyScenarios, setEmergencyScenarios] = useState<Array<{id:string;name:string;hazard_type:string;description:string|null;scenario_config:Record<string,unknown>}>>([]);
+  const [emergencyError, setEmergencyError] = useState("");
 
   useEffect(() => {
     fetch(`${API_BASE}/api/v1/traffic/scenarios`)
@@ -163,7 +165,7 @@ export default function App() {
       <button className="nav-item" onClick={() => flyTo([55.1396,25.0800],15)}><Building2 size={17}/> BIM & asset context</button>
       <button className="nav-item"><BarChart3 size={17}/> Urban analytics</button>
       <button className="nav-item"><Route size={17}/> Scenario simulator</button>
-      <button className="nav-item"><Waves size={17}/> Environment</button>
+      <button className="nav-item"><Waves size={17}/> Environment</button>\n      <button className="nav-item" onClick={() => document.getElementById("emergency-panel")?.scrollIntoView({behavior:"smooth",block:"start"})}><ShieldAlert size={17}/> Emergency & civil protection</button>
       <div className="sidebar-bottom"><div className="data-card"><div className="data-card-head"><ShieldCheck size={15}/> DATA INTEGRITY</div><strong>OpenStreetMap reference GIS</strong><p>Roads and building footprints are imported. Live traffic telemetry is not connected.</p><div className="data-state"><span/> {gisLoaded ? `${Number(gisStats?.roads ?? 0).toLocaleString()} roads · ${Number(gisStats?.buildings ?? 0).toLocaleString()} buildings in PostGIS` : "Connecting GIS data"}</div></div><button className="nav-item"><Settings2 size={17}/> Workspace settings</button><div className="user-row"><div className="avatar">DU</div><div><strong>Urban Operations</strong><small>Development environment</small></div><ChevronDown size={15}/></div></div>
     </aside>
     <section className="main-area">
@@ -190,6 +192,7 @@ export default function App() {
         <section className="info-panel scenario-panel"><div className="panel-heading"><div><span className="eyebrow">TRAFFIC INTELLIGENCE</span><h3>Simulation scenarios</h3></div><span className="status-pill">{trafficScenarios.length} CONFIGURED</span></div>{trafficScenarioError ? <p>{trafficScenarioError}</p> : trafficScenarios.length === 0 ? <p>Loading scenario library…</p> : trafficScenarios.map((scenario) => { const cfg = scenario.scenario_config ?? {}; return <div className="scenario-item" key={scenario.id}><strong>{scenario.name}</strong><p>{scenario.description}</p><div className="scenario-meta"><span>{String(cfg.vehicle_count ?? "—")} vehicles</span><span>{String(cfg.duration_seconds ?? "—")} sec</span><span className="pending">Worker pending</span></div></div>; })}<p className="scenario-footnote">Demand is synthetic. Results are not live traffic observations.</p></section>
         <section className="info-panel system-panel"><div className="panel-heading"><div><span className="eyebrow">SYSTEM STATUS</span><h3>Platform services</h3></div><span className="status-pill">FOUNDATION</span></div><div className="service-row"><span>Web map & vector tiles</span><b className="ok">Available</b></div><div className="service-row"><span>Spatial database / PostGIS</span><b className={gisLoaded ? "ok" : "pending"}>{gisLoaded ? "Connected" : "Connecting"}</b></div><div className="service-row"><span>OSM GIS layers</span><b className={gisLoaded ? "ok" : "pending"}>{gisLoaded ? "Loaded" : "Loading"}</b></div><div className="service-row"><span>SUMO simulation worker</span><b className="pending">Not connected</b></div><div className="service-row"><span>IFC / BIM ingestion</span><b className="pending">Not connected</b></div></section>
       </div>
+      <section className="info-panel emergency-panel" id="emergency-panel"><div className="panel-heading"><div><span className="eyebrow">CIVILIAN SAFETY & RESILIENCE</span><h3>Emergency & evacuation planning</h3></div><span className="status-pill">FOUNDATION</span></div><p>Scenario templates for fire, flood, air-raid warning sheltering and infrastructure disruption. These are planning templates, not validated evacuation outputs.</p>{emergencyError ? <p className="pending">{emergencyError}</p> : emergencyScenarios.length === 0 ? <p>Loading emergency scenario library…</p> : <div className="emergency-scenario-grid">{emergencyScenarios.map((scenario) => <div className="emergency-scenario" key={scenario.id}><div className="emergency-type">{scenario.hazard_type.replaceAll("_"," ").toUpperCase()}</div><strong>{scenario.name}</strong><p>{scenario.description}</p><span className="pending">Awaiting verified inputs & simulation engine</span></div>)}</div>}<div className="emergency-boundary"><ShieldCheck size={15}/><span>Verified shelter locations, capacities, official warning zones and building floor plans are required. No shelters or live alerts are currently represented as verified.</span></div></section>
       <footer> DUBAI URBAN INTELLIGENCE <span>•</span> GIS PILOT 0.2.0 <span>•</span> MAP DATA © OPENFREEMAP / OPENSTREETMAP CONTRIBUTORS</footer>
     </section>
   </main>;
