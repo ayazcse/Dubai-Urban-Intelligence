@@ -7,6 +7,10 @@ import { Activity, BarChart3, Building2, ChevronDown, Compass, Layers3, LocateFi
 const DUBAI: [number, number] = [55.1396, 25.0800];
 const API_BASE = "https://dubai-urban-intelligence-api.onrender.com";
 
+type TrafficRoutePoint = { lat: number; lon: number };
+type TrafficRoute = { id: number; geometry: { type: "LineString"; coordinates: [number, number][] }; distance_km: number; travel_time_seconds: number; traffic_delay_seconds: number; arrival_time?: string | null };
+type TrafficRouteResponse = { provider: string; data_mode: string; route_count: number; routes: TrafficRoute[]; origin: [number, number]; destination: [number, number]; observed_at: string; coverage_note: string };
+
 type TrafficAnalytics = {
   total_observations: number;
   hours: number;
@@ -41,6 +45,12 @@ export default function App() {
   const [trafficRunsError, setTrafficRunsError] = useState("");
   const [trafficAnalytics, setTrafficAnalytics] = useState<TrafficAnalytics | null>(null);
   const [trafficAnalyticsError, setTrafficAnalyticsError] = useState("");
+  const [routeMode, setRouteMode] = useState(false);
+  const [routeOrigin, setRouteOrigin] = useState<TrafficRoutePoint | null>(null);
+  const [routeData, setRouteData] = useState<TrafficRouteResponse | null>(null);
+  const [routeStatus, setRouteStatus] = useState("");
+  const [routeError, setRouteError] = useState("");
+  const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
   const [emergencyScenarios, setEmergencyScenarios] = useState<Array<{id:string;name:string;hazard_type:string;description:string|null;scenario_config:Record<string,unknown>}>>([]);
   const [emergencyError, setEmergencyError] = useState("");
 
@@ -262,6 +272,104 @@ export default function App() {
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map || !mapReady || !routeMode) return;
+    const chooseRoutePoint = async (event: maplibregl.MapMouseEvent) => {
+      const point = { lat: Number(event.lngLat.lat.toFixed(6)), lon: Number(event.lngLat.lng.toFixed(6)) };
+      if (!routeOrigin) {
+        setRouteOrigin(point);
+        setRouteStatus("Origin selected. Click a destination on the map.");
+        return;
+      }
+      const origin = routeOrigin;
+      setRouteStatus("Requesting traffic-aware route from TomTom…");
+      setRouteError("");
+      try {
+        const response = await fetch(`${API_BASE}/api/v1/traffic/route`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            origin_lat: origin.lat, origin_lon: origin.lon,
+            destination_lat: point.lat, destination_lon: point.lon,
+          }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.detail || `Route API error (${response.status})`);
+        setRouteData(result as TrafficRouteResponse);
+        setSelectedRouteIndex(0);
+        setRouteStatus(`${result.route_count || 1} route option(s) received from TomTom`);
+        setRouteMode(false);
+        setRouteOrigin(null);
+      } catch (error) {
+        setRouteError(error instanceof Error ? error.message : "Route calculation failed");
+        setRouteStatus("Route calculation failed. Select the destination again.");
+        setRouteOrigin(origin);
+      }
+    };
+    map.getCanvas().style.cursor = "crosshair";
+    map.on("click", chooseRoutePoint);
+    return () => {
+      map.off("click", chooseRoutePoint);
+      map.getCanvas().style.cursor = "";
+    };
+  }, [mapReady, routeMode, routeOrigin]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !routeData) return;
+    const routeFeatures = routeData.routes.map((route) => ({
+      type: "Feature",
+      geometry: route.geometry,
+      properties: { route_id: route.id },
+    }));
+    const routeCollection = { type: "FeatureCollection", features: routeFeatures } as any;
+    const routeSource = map.getSource("dui-live-route-source") as maplibregl.GeoJSONSource | undefined;
+    if (routeSource) routeSource.setData(routeCollection);
+    else {
+      map.addSource("dui-live-route-source", { type: "geojson", data: routeCollection });
+      map.addLayer({
+        id: "dui-live-route-casing", type: "line", source: "dui-live-route-source",
+        paint: { "line-color": "#07131f", "line-width": ["case", ["==", ["get", "route_id"], selectedRouteIndex], 11, 7], "line-opacity": 0.88 },
+      });
+      map.addLayer({
+        id: "dui-live-route-line", type: "line", source: "dui-live-route-source",
+        paint: {
+          "line-color": ["case", ["==", ["get", "route_id"], selectedRouteIndex], "#39d7d0", "#e1aa65"],
+          "line-width": ["case", ["==", ["get", "route_id"], selectedRouteIndex], 6, 3],
+          "line-opacity": 0.98,
+        },
+      });
+      map.addSource("dui-live-route-stops", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [
+          { type: "Feature", geometry: { type: "Point", coordinates: routeData.origin }, properties: { label: "START" } },
+          { type: "Feature", geometry: { type: "Point", coordinates: routeData.destination }, properties: { label: "DESTINATION" } },
+        ] },
+      });
+      map.addLayer({
+        id: "dui-live-route-stop-circles", type: "circle", source: "dui-live-route-stops",
+        paint: { "circle-radius": 7, "circle-color": ["match", ["get", "label"], "START", "#39d7d0", "#efb866"], "circle-stroke-color": "#07131f", "circle-stroke-width": 2 },
+      });
+    }
+    if (routeData.routes[0]?.geometry.coordinates.length) {
+      const coordinates = routeData.routes[0].geometry.coordinates;
+      const bounds = coordinates.reduce(
+        (box, coordinate) => box.extend(coordinate as [number, number]),
+        new maplibregl.LngLatBounds(coordinates[0] as [number, number], coordinates[0] as [number, number]),
+      );
+      map.fitBounds(bounds, { padding: 95, maxZoom: 16, duration: 900 });
+    }
+  }, [mapReady, routeData]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !routeData || !map.getLayer("dui-live-route-line")) return;
+    map.setPaintProperty("dui-live-route-line", "line-color", ["case", ["==", ["get", "route_id"], selectedRouteIndex], "#39d7d0", "#e1aa65"]);
+    map.setPaintProperty("dui-live-route-line", "line-width", ["case", ["==", ["get", "route_id"], selectedRouteIndex], 6, 3]);
+    map.setPaintProperty("dui-live-route-casing", "line-width", ["case", ["==", ["get", "route_id"], selectedRouteIndex], 11, 7]);
+  }, [selectedRouteIndex, routeData]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map || !mapReady || !liveTraffic) return;
     const data = { type: "FeatureCollection", features: liveTraffic.features ?? [] } as any;
     const source = map.getSource("dui-tomtom-live-traffic") as maplibregl.GeoJSONSource | undefined;
@@ -362,7 +470,7 @@ export default function App() {
         <Metric icon={<Timer/>} label="DATA FRESHNESS" value={liveTraffic?.observed_at ? new Date(liveTraffic.observed_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "Waiting"} note={liveTraffic?.observed_at ? "Last TomTom observation (local time)" : "Awaiting first provider response"} tone="violet"/>
       </div>
       <section className="map-workspace">
-        <div className="map-toolbar"><div className="map-title"><span className="map-pulse"/> SPATIAL VIEWPORT <span className="map-separator">/</span> <b>Dubai, UAE</b></div><div className="map-tools"><button className="tool-btn" onClick={() => flyTo([55.1396,25.0800],15)}><LocateFixed size={15}/> Marina</button><button className={"tool-btn "+(showBim3D?"tool-active":"")} onClick={() => { setShowBim3D(v=>!v); if (!camera3D) toggleCamera(); flyTo(DUBAI,15.5); }}><Building2 size={15}/> 3D massing</button><button className={"tool-btn "+(showBimWorkspace?"tool-active":"")} onClick={() => setShowBimWorkspace(v=>!v)}><Layers3 size={15}/> BIM workspace</button><button className={"tool-btn "+(layersOpen?"tool-active":"")} onClick={() => setLayersOpen(v=>!v)}><Layers3 size={15}/> Layers</button><button className="tool-btn" onClick={() => mapRef.current?.zoomIn({duration:350})} aria-label="Zoom in"><Plus size={15}/></button><button className="tool-btn" onClick={() => mapRef.current?.zoomOut({duration:350})} aria-label="Zoom out"><Minus size={15}/></button><button className="tool-btn" onClick={() => { mapRef.current?.easeTo({bearing:0,pitch:camera3D?58:0,duration:500}); }} aria-label="Reset compass"><Compass size={15}/></button><button className="tool-btn" onClick={toggleCamera}><Settings2 size={15}/>{camera3D?"3D":"2D"}</button></div></div>
+        <div className="map-toolbar"><div className="map-title"><span className="map-pulse"/> SPATIAL VIEWPORT <span className="map-separator">/</span> <b>Dubai, UAE</b></div><div className="map-tools"><button className="tool-btn" onClick={() => flyTo([55.1396,25.0800],15)}><LocateFixed size={15}/> Marina</button><button className={"tool-btn "+(showBim3D?"tool-active":"")} onClick={() => { setShowBim3D(v=>!v); if (!camera3D) toggleCamera(); flyTo(DUBAI,15.5); }}><Building2 size={15}/> 3D massing</button><button className={"tool-btn "+(routeMode?"tool-active":"")} onClick={() => { setRouteMode(true); setRouteOrigin(null); setRouteData(null); setRouteError(""); setRouteStatus("Click an origin on the map."); }}><Route size={15}/> Live route</button><button className={"tool-btn "+(showBimWorkspace?"tool-active":"")} onClick={() => setShowBimWorkspace(v=>!v)}><Layers3 size={15}/> BIM workspace</button><button className={"tool-btn "+(layersOpen?"tool-active":"")} onClick={() => setLayersOpen(v=>!v)}><Layers3 size={15}/> Layers</button><button className="tool-btn" onClick={() => mapRef.current?.zoomIn({duration:350})} aria-label="Zoom in"><Plus size={15}/></button><button className="tool-btn" onClick={() => mapRef.current?.zoomOut({duration:350})} aria-label="Zoom out"><Minus size={15}/></button><button className="tool-btn" onClick={() => { mapRef.current?.easeTo({bearing:0,pitch:camera3D?58:0,duration:500}); }} aria-label="Reset compass"><Compass size={15}/></button><button className="tool-btn" onClick={toggleCamera}><Settings2 size={15}/>{camera3D?"3D":"2D"}</button></div></div>
         <div className="map-canvas" ref={mapContainer}>
           <div className="map-overlay top-left"><div className="map-coord-label">CITY VIEW <span>3D</span></div><strong>Dubai Marina</strong><small>25.0800° N · 55.1396° E</small></div>
           <div className="map-overlay top-right"><div className="map-status"><span className="live-dot"/> {gisLoaded ? "OSM GIS LOADED" : mapReady ? "LOADING GIS DATA" : "LOADING MAP"}</div><small>{gisError || "PostGIS · OpenStreetMap · OpenFreeMap basemap"}</small><small className="movement-disclaimer">34 3D road-following cars · synthetic animation preview · not a live fleet</small><small className="movement-disclaimer">{liveTraffic?.sample_count ? `TomTom: ${liveTraffic.sample_count}/${liveTraffic.requested_samples} sampled roads · ${liveTraffic.failed_samples} failed` : liveTrafficError || "TomTom traffic feed initializing"}</small><small className="movement-disclaimer">Live sample dots are provider observations; selected points only, not full-road coverage.</small></div>
@@ -392,6 +500,15 @@ export default function App() {
           <p className="analytics-note">{trafficAnalyticsError || trafficAnalytics?.coverage_note || "Loading saved provider observations…"} Values represent sampled provider points, not every road or every vehicle.</p>
         </section>
       </div>
+      <section className="info-panel live-route-panel"><div className="panel-heading"><div><span className="eyebrow">TRAFFIC-AWARE ROUTING</span><h3>Live route planner</h3></div><span className="status-pill">TOMTOM ROUTING API</span></div>
+        <p>{routeMode ? (routeOrigin ? "Origin selected. Click your destination on the map." : "Route mode active. Click an origin on the map.") : routeStatus || "Choose Live route in the map toolbar, then select origin and destination."}</p>
+        {routeError && <p className="route-error">{routeError}</p>}
+        {routeData && <><div className="route-summary"><small>TRAFFIC-AWARE ROUTES</small><b>{routeData.route_count} option(s)</b><span>{routeData.observed_at ? new Date(routeData.observed_at).toLocaleString() : ""}</span></div>
+          <div className="route-options">{routeData.routes.map((route,index) => <button type="button" key={route.id} className={"route-option "+(selectedRouteIndex===route.id?"selected":"")} onClick={() => setSelectedRouteIndex(route.id)}><span><b>{index===0?"Best route":`Alternative ${index}`}</b><small>{route.distance_km.toFixed(1)} km</small></span><strong>{Math.max(1,Math.round(route.travel_time_seconds/60))} min</strong><em>{Math.round(route.traffic_delay_seconds/60)} min traffic delay</em></button>)}</div>
+          <small className="route-disclaimer">{routeData.coverage_note}</small>
+        </>}
+        <div className="route-actions">{routeMode && <button type="button" className="outline-btn" onClick={() => { setRouteMode(false); setRouteOrigin(null); setRouteStatus("Route selection cancelled."); }}>Cancel selection</button>}{routeData && <button type="button" className="outline-btn" onClick={() => { setRouteData(null); setRouteStatus("Route cleared."); }}>Clear route</button>}</div>
+      </section>
       <section className="info-panel emergency-panel" id="emergency-panel"><div className="panel-heading"><div><span className="eyebrow">CIVILIAN SAFETY & RESILIENCE</span><h3>Emergency & evacuation planning</h3></div><span className="status-pill">FOUNDATION</span></div><p>Scenario templates for fire, flood, air-raid warning sheltering and infrastructure disruption. These are planning templates, not validated evacuation outputs.</p>{emergencyError ? <p className="pending">{emergencyError}</p> : emergencyScenarios.length === 0 ? <p>Loading emergency scenario library…</p> : <div className="emergency-scenario-grid">{emergencyScenarios.map((scenario) => <div className="emergency-scenario" key={scenario.id}><div className="emergency-type">{scenario.hazard_type.replace(/_/g," ").toUpperCase()}</div><strong>{scenario.name}</strong><p>{scenario.description}</p><span className="pending">Awaiting verified inputs & simulation engine</span></div>)}</div>}<div className="emergency-boundary"><ShieldCheck size={15}/><span>Verified shelter locations, capacities, official warning zones and building floor plans are required. No shelters or live alerts are currently represented as verified.</span></div></section>
       <footer> DUBAI URBAN INTELLIGENCE <span>•</span> GIS PILOT 0.2.0 <span>•</span> MAP DATA © OPENFREEMAP / OPENSTREETMAP CONTRIBUTORS</footer>
     </section>
