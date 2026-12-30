@@ -530,3 +530,169 @@ def list_evacuation_runs(limit: int = 50):
                 limit %s
             """, (limit,))
             return cur.fetchall()
+
+
+# TomTom live traffic sampling.
+# This endpoint samples a small set of major pilot-corridor roads. The values
+# are provider observations, not measurements from every road in the city.
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from urllib.error import HTTPError, URLError
+
+_TOMTOM_CACHE: dict[str, Any] = {"fetched_at": None, "payload": None}
+_TOMTOM_CACHE_LOCK = threading.Lock()
+_TOMTOM_CACHE_TTL_SECONDS = 600
+_TOMTOM_SAMPLE_LIMIT = 6
+
+
+def _tomtom_flow_sample(road: dict[str, Any], api_key: str) -> dict[str, Any]:
+    params = urllib.parse.urlencode({
+        "key": api_key,
+        "point": f"{road['lat']},{road['lon']}",
+        "unit": "KMPH",
+    })
+    url = (
+        "https://api.tomtom.com/traffic/services/4/"
+        f"flowSegmentData/absolute/14/json?{params}"
+    )
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "DubaiUrbanIntelligence/0.2"},
+    )
+    with urllib.request.urlopen(request, timeout=12) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    flow = data.get("flowSegmentData", {})
+    if not flow or flow.get("currentSpeed") is None:
+        raise ValueError("TomTom response did not contain flow data")
+    return {
+        "road_id": str(road["id"]),
+        "road_name": road.get("name") or "Unnamed major road",
+        "road_class": road.get("road_class"),
+        "lat": float(road["lat"]),
+        "lon": float(road["lon"]),
+        "current_speed_kph": float(flow["currentSpeed"]),
+        "free_flow_speed_kph": float(flow["freeFlowSpeed"]) if flow.get("freeFlowSpeed") is not None else None,
+        "current_travel_time_seconds": float(flow["currentTravelTime"]) if flow.get("currentTravelTime") is not None else None,
+        "free_flow_travel_time_seconds": float(flow["freeFlowTravelTime"]) if flow.get("freeFlowTravelTime") is not None else None,
+        "confidence": float(flow["confidence"]) if flow.get("confidence") is not None else None,
+        "road_closure": bool(flow.get("roadClosure", False)),
+        "provider": "TomTom Traffic Flow API",
+    }
+
+
+def _fetch_tomtom_live_traffic() -> dict[str, Any]:
+    api_key = os.getenv("TOMTOM_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="TomTom traffic key is not configured.")
+
+    with _TOMTOM_CACHE_LOCK:
+        fetched_at = _TOMTOM_CACHE.get("fetched_at")
+        cached = _TOMTOM_CACHE.get("payload")
+        if fetched_at and cached and (datetime.now(timezone.utc) - fetched_at).total_seconds() < _TOMTOM_CACHE_TTL_SECONDS:
+            return cached
+
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                select id, name, road_class,
+                       ST_Y(ST_PointOnSurface(geom)) as lat,
+                       ST_X(ST_PointOnSurface(geom)) as lon
+                from public.urban_roads
+                where road_class in ('motorway','motorway_link','trunk','trunk_link','primary','primary_link','secondary')
+                order by case road_class
+                    when 'motorway' then 1 when 'trunk' then 2
+                    when 'primary' then 3 when 'secondary' then 4 else 5 end,
+                    ST_Length(geom::extensions.geography) desc
+                limit %s
+            """, (_TOMTOM_SAMPLE_LIMIT,))
+            roads = cur.fetchall()
+
+    samples: list[dict[str, Any]] = []
+    errors: list[str] = []
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = {pool.submit(_tomtom_flow_sample, road, api_key): road for road in roads}
+        for future in as_completed(futures):
+            road = futures[future]
+            try:
+                samples.append(future.result())
+            except HTTPError as exc:
+                errors.append(f"{road.get('name') or road['id']}: provider HTTP {exc.code}")
+            except (URLError, TimeoutError, ValueError, KeyError) as exc:
+                errors.append(f"{road.get('name') or road['id']}: {str(exc)[:160]}")
+            except Exception as exc:
+                errors.append(f"{road.get('name') or road['id']}: {str(exc)[:160]}")
+
+    observed_at = datetime.now(timezone.utc)
+    if samples:
+        with database_connection() as conn:
+            with conn.cursor() as cur:
+                for sample in samples:
+                    cur.execute("""
+                        insert into public.traffic_observations
+                          (road_id, observed_at, speed_kph, travel_time_seconds,
+                           geom, quality_status, properties)
+                        values
+                          (%s, %s, %s, %s,
+                           extensions.ST_SetSRID(extensions.ST_MakePoint(%s,%s),4326),
+                           'unverified', %s::jsonb)
+                    """, (
+                        sample["road_id"], observed_at, sample["current_speed_kph"],
+                        sample["current_travel_time_seconds"], sample["lon"], sample["lat"],
+                        json.dumps({
+                            "provider": "TomTom Traffic Flow API",
+                            "free_flow_speed_kph": sample["free_flow_speed_kph"],
+                            "free_flow_travel_time_seconds": sample["free_flow_travel_time_seconds"],
+                            "confidence": sample["confidence"],
+                            "road_closure": sample["road_closure"],
+                            "road_name": sample["road_name"],
+                            "road_class": sample["road_class"],
+                            "measurement_type": "provider_observation",
+                        }),
+                    ))
+            conn.commit()
+
+    features = [{
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [sample["lon"], sample["lat"]]},
+        "properties": {
+            key: value for key, value in sample.items()
+            if key not in ("lat", "lon")
+        } | {"observed_at": observed_at.isoformat(), "quality_status": "unverified"},
+    } for sample in samples]
+
+    payload = {
+        "provider": "TomTom Traffic Flow API",
+        "data_mode": "provider_live_observations" if samples else "unavailable",
+        "observed_at": observed_at.isoformat() if samples else None,
+        "sample_count": len(samples),
+        "requested_samples": len(roads),
+        "failed_samples": len(errors),
+        "errors": errors[:6],
+        "cache_ttl_seconds": _TOMTOM_CACHE_TTL_SECONDS,
+        "features": features,
+        "disclaimer": "Live provider observations sampled at selected major-road points only; not full-network coverage. Confidence and freshness vary by segment.",
+    }
+    if samples:
+        with _TOMTOM_CACHE_LOCK:
+            _TOMTOM_CACHE["fetched_at"] = observed_at
+            _TOMTOM_CACHE["payload"] = payload
+    return payload
+
+
+@app.get("/api/v1/traffic/live")
+def live_traffic():
+    return _fetch_tomtom_live_traffic()
+
+
+@app.get("/api/v1/traffic/live/status")
+def live_traffic_status():
+    cached = _TOMTOM_CACHE.get("payload")
+    fetched_at = _TOMTOM_CACHE.get("fetched_at")
+    age_seconds = (datetime.now(timezone.utc) - fetched_at).total_seconds() if fetched_at else None
+    return {
+        "configured": bool(os.getenv("TOMTOM_API_KEY")),
+        "has_cached_observations": bool(cached and cached.get("sample_count")),
+        "last_observed_at": cached.get("observed_at") if cached else None,
+        "sample_count": cached.get("sample_count", 0) if cached else 0,
+        "cache_age_seconds": round(age_seconds) if age_seconds is not None else None,
+        "status": "available" if cached and age_seconds is not None and age_seconds < _TOMTOM_CACHE_TTL_SECONDS else ("configured_waiting_for_first_fetch" if os.getenv("TOMTOM_API_KEY") else "not_configured"),
+    }
