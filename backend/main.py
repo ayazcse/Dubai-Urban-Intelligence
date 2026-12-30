@@ -106,6 +106,75 @@ def list_buildings(limit: int = 100):
             return cur.fetchall()
 
 
+@app.get("/api/v1/roads/geojson")
+def roads_geojson(
+    west: float = 55.1200, south: float = 25.0600,
+    east: float = 55.1750, north: float = 25.1050,
+    limit: int = 10000,
+):
+    if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
+        raise HTTPException(status_code=400, detail="Invalid bounding box")
+    if limit < 1 or limit > 10000:
+        raise HTTPException(status_code=400, detail="limit must be between 1 and 10000")
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                select json_build_object(
+                  'type','FeatureCollection',
+                  'features', coalesce(json_agg(json_build_object(
+                    'type','Feature','id',id,
+                    'geometry',ST_AsGeoJSON(geom)::json,
+                    'properties',json_build_object(
+                      'name',name,'road_class',road_class,'lanes',lanes,
+                      'one_way',one_way,'speed_limit_kph',speed_limit_kph
+                    )
+                  )), '[]'::json)
+                ) as geojson,
+                count(*) over() as matched
+                from (
+                  select id,name,road_class,lanes,one_way,speed_limit_kph,geom
+                  from public.urban_roads
+                  where geom && extensions.ST_MakeEnvelope(%s,%s,%s,%s,4326)
+                  order by road_class,name nulls last
+                  limit %s
+                ) q
+            """, (west,south,east,north,limit))
+            row = cur.fetchone()
+            return {"type":"FeatureCollection","features":row["geojson"]["features"],"returned":len(row["geojson"]["features"]),"limit":limit}
+
+@app.get("/api/v1/buildings/geojson")
+def buildings_geojson(
+    west: float = 55.1200, south: float = 25.0600,
+    east: float = 55.1750, north: float = 25.1050,
+    limit: int = 10000,
+):
+    if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
+        raise HTTPException(status_code=400, detail="Invalid bounding box")
+    if limit < 1 or limit > 10000:
+        raise HTTPException(status_code=400, detail="limit must be between 1 and 10000")
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                select coalesce(json_agg(json_build_object(
+                  'type','Feature','id',id,
+                  'geometry',ST_AsGeoJSON(geom)::json,
+                  'properties',json_build_object(
+                    'name',name,'building_type',building_type,
+                    'height_m',height_m,'levels',levels
+                  )
+                )), '[]'::json) as features
+                from (
+                  select id,name,building_type,height_m,levels,geom
+                  from public.urban_buildings
+                  where geom && extensions.ST_MakeEnvelope(%s,%s,%s,%s,4326)
+                  order by height_m desc nulls last,name nulls last
+                  limit %s
+                ) q
+            """, (west,south,east,north,limit))
+            features = cur.fetchone()["features"]
+            return {"type":"FeatureCollection","features":features,"returned":len(features),"limit":limit}
+
+
 # One-time, source-attributed OpenStreetMap bootstrap for the pilot corridor.
 # Enable with OSM_BOOTSTRAP_INGEST=true in Render. OSM data is community-mapped
 # reference GIS, not live traffic telemetry. Attribution: © OpenStreetMap contributors.
