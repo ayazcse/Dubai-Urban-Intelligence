@@ -1,0 +1,27 @@
+name: TomTom traffic observation collector
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tomtom-traffic-collector
+  cancel-in-progress: true
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Request a fresh provider observation batch
+        env:
+          API_BASE_URL: https://dubai-urban-intelligence-api.onrender.com
+        run: |
+          set -euo pipefail
+          echo "Requesting TomTom-backed observation batch..."
+          response="$(curl --fail --silent --show-error --retry 2 --retry-delay 15 --max-time 240 "$API_BASE_URL/api/v1/traffic/live")"
+          echo "$response" | python -c 'import json,sys; d=json.load(sys.stdin); print("provider:", d.get("provider")); print("mode:", d.get("data_mode")); print("samples:", d.get("sample_count"), "/", d.get("requested_samples")); print("failed:", d.get("failed_samples")); print("observed_at:", d.get("observed_at")); assert d.get("data_mode") == "provider_live_observations", "Unexpected data mode"; assert int(d.get("sample_count", 0)) > 0, "No provider observations returned"'
