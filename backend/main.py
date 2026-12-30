@@ -1,8 +1,9 @@
 import os
+import hmac
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from psycopg.rows import dict_row
 
@@ -365,8 +366,15 @@ def list_traffic_scenarios():
             return cur.fetchall()
 
 
+def require_write_key(api_key: str | None) -> None:
+    expected = os.getenv("INGEST_API_KEY")
+    if not expected or not api_key or not hmac.compare_digest(expected, api_key):
+        raise HTTPException(status_code=401, detail="Valid API write key required")
+
+
 @app.post("/api/v1/traffic/scenarios")
-def create_traffic_scenario(payload: dict[str, Any]):
+def create_traffic_scenario(payload: dict[str, Any], x_api_key: str | None = Header(default=None, alias="X-API-Key")):
+    require_write_key(x_api_key)
     name = str(payload.get("name", "")).strip()
     if not name or len(name) > 160:
         raise HTTPException(status_code=400, detail="name is required and must be at most 160 characters")
@@ -385,7 +393,8 @@ def create_traffic_scenario(payload: dict[str, Any]):
 
 
 @app.post("/api/v1/traffic/scenarios/{scenario_id}/runs")
-def queue_simulation_run(scenario_id: str, payload: dict[str, Any] | None = None):
+def queue_simulation_run(scenario_id: str, payload: dict[str, Any] | None = None, x_api_key: str | None = Header(default=None, alias="X-API-Key")):
+    require_write_key(x_api_key)
     metadata = payload or {}
     with database_connection() as conn:
         with conn.cursor() as cur:
