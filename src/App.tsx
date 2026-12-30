@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import maplibregl, { Map as MapLibreMap } from "maplibre-gl";
 import { Activity, AlertTriangle, BarChart3, Building2, ChevronDown, Cloud, Layers3, LocateFixed, MapPinned, Menu, Navigation, Radio, Route, Search, Settings2, ShieldCheck, Signal, Timer, Waves, X } from "lucide-react";
 
@@ -107,6 +107,6 @@ export default function App() {
   </main>;
 }
 
-function Metric({icon,label,value,note,tone}:{icon:React.ReactNode;label:string;value:string;note:string;tone:string}) {
+function Metric({icon,label,value,note,tone}:{icon:ReactNode;label:string;value:string;note:string;tone:string}) {
   return <div className="metric-card"><div className={"metric-icon "+tone}>{icon}</div><div className="metric-copy"><span>{label}</span><strong>{value}</strong><small>{note}</small></div></div>;
 }
