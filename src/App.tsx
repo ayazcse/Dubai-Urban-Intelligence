@@ -80,7 +80,7 @@ export default function App() {
       }
     };
     void loadLiveTraffic();
-    const interval = window.setInterval(loadLiveTraffic, 15 * 60 * 1000);
+    const interval = window.setInterval(loadLiveTraffic, 5 * 60 * 1000);
     return () => { active = false; window.clearInterval(interval); };
   }, []);
 
@@ -505,8 +505,8 @@ export default function App() {
           <div className="traffic-chart" role="img" aria-label="Hourly average speed from saved TomTom observations">
             {analyticsSeries.map((slot,index) => { const speed=Number(slot.avg_speed_kph ?? 0); const height=slot.sample_count ? Math.max(5,Math.min(100,speed/Math.max(1,maxHourlySpeed)*100)) : 0; return <div className="traffic-bar-column" key={slot.bucket} title={`${new Date(slot.bucket).toLocaleString()} · ${slot.sample_count} observations · ${slot.avg_speed_kph ?? "no"} km/h`}><div className="traffic-bar-track"><i style={{height:height + "%"}} /></div><small>{index % 4 === 0 ? new Date(slot.bucket).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : ""}</small></div>; })}
           </div>
-          <div className="analytics-road-list">{(trafficAnalytics?.latest_roads ?? []).slice(0,4).map((road) => <div className="analytics-road-row" key={road.road_id}><span><b>{road.road_name || "Unnamed road"}</b><small>{road.road_class || "Road"} · {road.quality_status}</small></span><strong className={road.road_closure ? "road-closed" : ""}>{road.road_closure ? "CLOSED" : Number(road.speed_kph).toFixed(0) + " km/h"}</strong></div>)}</div>
-          <p className="analytics-note">{trafficAnalyticsError || trafficAnalytics?.coverage_note || "Loading saved provider observations…"} Values represent sampled provider points, not every road or every vehicle.</p>
+          <div className="analytics-road-list">{(trafficAnalytics?.latest_roads ?? []).slice(0,4).map((road) => { const speed=Number(road.speed_kph); const freeFlow=Number(road.free_flow_speed_kph ?? 0); const ratio=freeFlow>0?speed/freeFlow:null; const condition=road.road_closure?"Closed":ratio===null?"Unknown":ratio<0.35?"Heavy":ratio<0.65?"Slow":"Normal"; return <div className="analytics-road-row" key={road.road_id}><span><b>{road.road_name || "Unnamed road"}</b><small>{road.road_class || "Road"} · {condition} · {road.quality_status}</small></span><strong className={road.road_closure || (ratio!==null&&ratio<0.35) ? "road-closed" : ""}>{road.road_closure ? "CLOSED" : Number.isFinite(speed) ? speed.toFixed(0) + " km/h" : "—"}</strong></div>; })}</div>
+          <p className="analytics-note">{trafficAnalytics?.latest_roads?.[0]?.observed_at ? "Latest sample: " + new Date(trafficAnalytics.latest_roads[0].observed_at).toLocaleString() + " · " : ""}{trafficAnalyticsError || trafficAnalytics?.coverage_note || "Loading saved provider observations…"} Conditions are speed-vs-free-flow rules, not an AI prediction; points remain provider-unverified.</p>
         </section>
       </div>
       <section className="info-panel live-route-panel"><div className="panel-heading"><div><span className="eyebrow">TRAFFIC-AWARE ROUTING</span><h3>Live route planner</h3></div><span className="status-pill">TOMTOM ROUTING API</span></div>
