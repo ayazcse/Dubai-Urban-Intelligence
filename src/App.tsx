@@ -14,6 +14,8 @@ export default function App() {
   const [gisStats, setGisStats] = useState<{roads:number;buildings:number} | null>(null);
   const [gisLoaded, setGisLoaded] = useState(false);
   const [gisError, setGisError] = useState("");
+  const [liveTraffic, setLiveTraffic] = useState<{provider:string;data_mode:string;observed_at:string|null;sample_count:number;requested_samples:number;failed_samples:number;features:any[];disclaimer:string}|null>(null);
+  const [liveTrafficError, setLiveTrafficError] = useState("");
   const [trafficScenarios, setTrafficScenarios] = useState<Array<{id:string;name:string;description:string|null;scenario_config:Record<string,unknown>}>>([]);
   const [trafficScenarioError, setTrafficScenarioError] = useState("");
   const [trafficRuns, setTrafficRuns] = useState<Array<{id:string;scenario_id:string;scenario_name:string;status:string;requested_at:string;metrics?:Array<{metric_name:string;metric_value:number;unit:string}>}>>([]);
@@ -269,14 +271,14 @@ export default function App() {
       <div className="metrics-grid">
         <Metric icon={<MapPinned/>} label="MAP COVERAGE" value={gisStats ? (gisStats.roads + gisStats.buildings).toLocaleString() + " features" : "Loading"} note="OpenStreetMap pilot corridor" tone="cyan"/>
         <Metric icon={<Building2/>} label="3D BUILDINGS" value={gisStats ? gisStats.buildings.toLocaleString() : "Loading"} note="Footprints · mapped height where available" tone="blue"/>
-        <Metric icon={<Radio/>} label="LIVE TRAFFIC" value="Not connected" note="Feed integration pending" tone="amber"/>
-        <Metric icon={<Timer/>} label="DATA FRESHNESS" value="Basemap service" note="Provider-managed updates" tone="violet"/>
+        <Metric icon={<Radio/>} label="LIVE TRAFFIC" value={liveTraffic?.sample_count ? `${liveTraffic.sample_count} road samples` : "Connecting"} note={liveTrafficError || "TomTom provider observations · selected roads"} tone={liveTraffic?.sample_count ? "cyan" : "amber"}/>
+        <Metric icon={<Timer/>} label="DATA FRESHNESS" value={liveTraffic?.observed_at ? new Date(liveTraffic.observed_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "Waiting"} note={liveTraffic?.observed_at ? "Last TomTom observation (local time)" : "Awaiting first provider response"} tone="violet"/>
       </div>
       <section className="map-workspace">
         <div className="map-toolbar"><div className="map-title"><span className="map-pulse"/> SPATIAL VIEWPORT <span className="map-separator">/</span> <b>Dubai, UAE</b></div><div className="map-tools"><button className="tool-btn" onClick={() => flyTo([55.1396,25.0800],15)}><LocateFixed size={15}/> Focus Marina</button><button className="tool-btn"><Layers3 size={15}/> Layers</button><button className="tool-btn"><Settings2 size={15}/></button></div></div>
         <div className="map-canvas" ref={mapContainer}>
           <div className="map-overlay top-left"><div className="map-coord-label">CITY VIEW <span>3D</span></div><strong>Dubai Marina</strong><small>25.0800° N · 55.1396° E</small></div>
-          <div className="map-overlay top-right"><div className="map-status"><span className="live-dot"/> {gisLoaded ? "OSM GIS LOADED" : mapReady ? "LOADING GIS DATA" : "LOADING MAP"}</div><small>{gisError || "PostGIS · OpenStreetMap · OpenFreeMap basemap"}</small><small className="movement-disclaimer">28 moving markers · synthetic preview · not live traffic</small></div>
+          <div className="map-overlay top-right"><div className="map-status"><span className="live-dot"/> {gisLoaded ? "OSM GIS LOADED" : mapReady ? "LOADING GIS DATA" : "LOADING MAP"}</div><small>{gisError || "PostGIS · OpenStreetMap · OpenFreeMap basemap"}</small><small className="movement-disclaimer">28 moving markers · synthetic preview · not live traffic</small><small className="movement-disclaimer">{liveTraffic?.sample_count ? `TomTom: ${liveTraffic.sample_count}/${liveTraffic.requested_samples} sampled roads · ${liveTraffic.failed_samples} failed` : liveTrafficError || "TomTom traffic feed initializing"}</small><small className="movement-disclaimer">Live sample dots are provider observations; selected points only, not full-road coverage.</small></div>
           <div className="map-overlay bottom-left"><div className="map-legend-title">MAP LAYERS</div>{layers.map(layer => <button key={layer} className={activeLayer===layer ? "legend-row selected":"legend-row"} onClick={() => setActiveLayer(layer)}><span className={"legend-swatch "+layer.toLowerCase().replace(" ","-")}/>{layer}<span className="legend-check">{activeLayer===layer ? "●":"○"}</span></button>)}</div>
           <div className="map-overlay bottom-right-note"><Navigation size={13}/> 3D EXPLORATION MODE</div>
           {!mapReady && <div className="map-loading"><div className="loader"/><span>Initializing Dubai spatial scene…</span></div>}
