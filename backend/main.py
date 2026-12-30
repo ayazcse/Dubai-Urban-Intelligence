@@ -112,6 +112,7 @@ def list_buildings(limit: int = 100):
 import json
 import urllib.parse
 import urllib.request
+import threading
 from datetime import datetime, timezone
 
 OSM_BBOX = (25.0600, 55.1200, 25.1050, 55.1750)  # south, west, north, east
@@ -271,9 +272,11 @@ def run_osm_bootstrap() -> dict[str, int]:
 def optional_osm_bootstrap() -> None:
     if os.getenv("OSM_BOOTSTRAP_INGEST", "").lower() != "true":
         return
-    try:
-        result = run_osm_bootstrap()
-        print("OSM_BOOTSTRAP_RESULT=" + json.dumps(result))
-    except Exception as exc:
-        # Keep the API available even if the public Overpass service is temporarily unavailable.
-        print("OSM_BOOTSTRAP_ERROR=" + str(exc)[:1500])
+    def _worker() -> None:
+        try:
+            result = run_osm_bootstrap()
+            print("OSM_BOOTSTRAP_RESULT=" + json.dumps(result))
+        except Exception as exc:
+            # Keep the API available even if the public Overpass service is temporarily unavailable.
+            print("OSM_BOOTSTRAP_ERROR=" + str(exc)[:1500])
+    threading.Thread(target=_worker, name="osm-bootstrap", daemon=True).start()
