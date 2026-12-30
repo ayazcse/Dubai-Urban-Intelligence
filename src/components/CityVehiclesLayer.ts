@@ -2,24 +2,27 @@ import { MercatorCoordinate, type CustomLayerInterface, type Map as MapLibreMap 
 import * as THREE from "three";
 
 type RoadFeature = {
+  id?: string | number;
   geometry?: { type?: string; coordinates?: unknown };
   properties?: { road_class?: string };
 };
+type TrafficFeature = { properties?: { road_id?: string; current_speed_kph?: number } };
 
 type LocalPoint = { x: number; y: number };
-type LocalPath = { points: LocalPoint[]; cumulative: number[]; length: number };
+type LocalPath = { points: LocalPoint[]; cumulative: number[]; length: number; roadId: string | null };
 
 type Vehicle = {
   group: THREE.Group;
   route: LocalPath;
   phase: number;
   speed: number;
+  baseSpeed: number;
 };
 
 const ORIGIN: [number, number] = [55.1396, 25.08];
 const VEHICLE_COUNT = 34;
 
-function buildPath(coordinates: unknown): LocalPath | null {
+function buildPath(coordinates: unknown, roadId: string | null): LocalPath | null {
   if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
   const origin = MercatorCoordinate.fromLngLat(ORIGIN, 0);
   const scale = origin.meterInMercatorCoordinateUnits();
@@ -43,7 +46,7 @@ function buildPath(coordinates: unknown): LocalPath | null {
     cumulative.push(cumulative[index - 1] + Math.hypot(dx, dy));
   }
   const length = cumulative[cumulative.length - 1];
-  return length >= 55 ? { points, cumulative, length } : null;
+  return length >= 55 ? { points, cumulative, length, roadId } : null;
 }
 
 function pointAt(path: LocalPath, distance: number) {
@@ -104,11 +107,11 @@ export default class CityVehiclesLayer implements CustomLayerInterface {
       const geometry = feature.geometry;
       if (!geometry) continue;
       if (geometry.type === "LineString") {
-        const path = buildPath(geometry.coordinates);
+        const path = buildPath(geometry.coordinates, feature.id == null ? null : String(feature.id));
         if (path) paths.push(path);
       } else if (geometry.type === "MultiLineString" && Array.isArray(geometry.coordinates)) {
         for (const line of geometry.coordinates) {
-          const path = buildPath(line);
+          const path = buildPath(line, feature.id == null ? null : String(feature.id));
           if (path) paths.push(path);
         }
       }
@@ -164,7 +167,24 @@ export default class CityVehiclesLayer implements CustomLayerInterface {
         route,
         phase: (index / VEHICLE_COUNT) * route.length,
         speed: 7.5 + (index % 7) * 1.05,
+        baseSpeed: 7.5 + (index % 7) * 1.05,
       });
+    }
+    this.map?.triggerRepaint();
+  }
+
+  setTrafficFeatures(features: TrafficFeature[]) {
+    const speeds = new Map<string, number>();
+    for (const feature of features) {
+      const roadId = feature.properties?.road_id;
+      const speed = Number(feature.properties?.current_speed_kph);
+      if (roadId && Number.isFinite(speed) && speed > 0) speeds.set(String(roadId), speed / 3.6);
+    }
+    for (const vehicle of this.vehicles) {
+      const observedSpeed = vehicle.route.roadId ? speeds.get(vehicle.route.roadId) : undefined;
+      // Positions remain synthetic. Only the motion pace is conditioned by a
+      // matching TomTom road-segment observation; unmatched roads keep a preview speed.
+      vehicle.speed = observedSpeed ? Math.max(1.5, observedSpeed) : vehicle.baseSpeed;
     }
     this.map?.triggerRepaint();
   }
