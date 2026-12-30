@@ -9,7 +9,13 @@ export default function App() {
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [mapReady, setMapReady] = useState(false);
-  const [activeLayer, setActiveLayer] = useState("Buildings");
+  const [showBuildings, setShowBuildings] = useState(true);
+  const [showRoads, setShowRoads] = useState(true);
+  const [showVehicles, setShowVehicles] = useState(true);
+  const [showTraffic, setShowTraffic] = useState(true);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [camera3D, setCamera3D] = useState(true);
+  const [selectedAsset, setSelectedAsset] = useState<Record<string, unknown> | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [gisStats, setGisStats] = useState<{roads:number;buildings:number} | null>(null);
   const [gisLoaded, setGisLoaded] = useState(false);
@@ -323,20 +329,26 @@ export default function App() {
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    const applyVisibility = () => {
-      if (map.getLayer("dui-osm-building-footprints")) {
-        map.setLayoutProperty("dui-osm-building-footprints", "visibility", activeLayer === "Buildings" ? "visible" : "none");
-        map.setLayoutProperty("dui-osm-building-extrusions", "visibility", activeLayer === "Buildings" ? "visible" : "none");
-        map.setLayoutProperty("dui-osm-roads", "visibility", activeLayer === "Road network" ? "visible" : "none");
-      }
-    };
-    if (map.isStyleLoaded()) applyVisibility();
-    else map.once("load", applyVisibility);
-  }, [activeLayer, gisLoaded]);
+    if (!map || !mapReady) return;
+    const visibility: Array<[string, boolean]> = [
+      ["dui-osm-building-footprints", showBuildings],
+      ["dui-osm-building-extrusions", showBuildings],
+      ["dui-osm-roads", showRoads],
+      ["dui-synthetic-vehicle-halo", showVehicles],
+      ["dui-synthetic-vehicles", showVehicles],
+      ["dui-tomtom-live-traffic-points", showTraffic],
+    ];
+    visibility.forEach(([id, visible]) => {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
+    });
+  }, [showBuildings, showRoads, showVehicles, showTraffic, mapReady, gisLoaded, liveTraffic]);
 
-  const flyTo = (center: [number, number], zoom = 14.5) => mapRef.current?.flyTo({ center, zoom, pitch: 62, bearing: -20, duration: 1500 });
-  const layers = ["Buildings", "Road network"];
+  const flyTo = (center: [number, number], zoom = 14.5) => mapRef.current?.flyTo({ center, zoom, pitch: camera3D ? 62 : 0, bearing: camera3D ? -20 : 0, duration: 1200 });
+  const toggleCamera = () => {
+    const next = !camera3D;
+    setCamera3D(next);
+    mapRef.current?.easeTo({ pitch: next ? 58 : 0, bearing: next ? -18 : 0, duration: 900 });
+  };
 
   return <main className="app-shell">
     <aside className="sidebar">
@@ -345,11 +357,11 @@ export default function App() {
       <div className="nav-section">PLATFORM</div>
       <button className="nav-item active"><MapPinned size={17}/> 3D City Twin <span className="nav-count">01</span></button>
       <button className="nav-item" onClick={() => flyTo([55.2708,25.2048],13)}><Activity size={17}/> Traffic intelligence</button>
-      <button className="nav-item" onClick={() => flyTo([55.1396,25.0800],15)}><Building2 size={17}/> BIM & asset context</button>
-      <button className="nav-item"><BarChart3 size={17}/> Urban analytics</button>
-      <button className="nav-item"><Route size={17}/> Scenario simulator</button>
-      <button className="nav-item"><Waves size={17}/> Environment</button>\n      <button className="nav-item" onClick={() => document.getElementById("emergency-panel")?.scrollIntoView({behavior:"smooth",block:"start"})}><ShieldAlert size={17}/> Emergency & civil protection</button>
-      <div className="sidebar-bottom"><div className="data-card"><div className="data-card-head"><ShieldCheck size={15}/> DATA INTEGRITY</div><strong>OpenStreetMap reference GIS</strong><p>Roads and building footprints are imported. Live traffic telemetry is not connected.</p><div className="data-state"><span/> {gisLoaded ? `${Number(gisStats?.roads ?? 0).toLocaleString()} roads · ${Number(gisStats?.buildings ?? 0).toLocaleString()} buildings in PostGIS` : "Connecting GIS data"}</div></div><button className="nav-item"><Settings2 size={17}/> Workspace settings</button><div className="user-row"><div className="avatar">DU</div><div><strong>Urban Operations</strong><small>Development environment</small></div><ChevronDown size={15}/></div></div>
+      <button className="nav-item" onClick={() => { document.getElementById("bim-panel")?.scrollIntoView({behavior:"smooth",block:"start"}); flyTo([55.1396,25.0800],16); }}><Building2 size={17}/> BIM & asset context</button>
+      <button className="nav-item" onClick={() => document.querySelector(".metrics-grid")?.scrollIntoView({behavior:"smooth",block:"start"})}><BarChart3 size={17}/> Urban analytics</button>
+      <button className="nav-item" onClick={() => document.querySelector(".scenario-panel")?.scrollIntoView({behavior:"smooth",block:"start"})}><Route size={17}/> Scenario simulator</button>
+      <button className="nav-item" onClick={() => document.getElementById("emergency-panel")?.scrollIntoView({behavior:"smooth",block:"start"})}><Waves size={17}/> Environment & resilience</button>\n      <button className="nav-item" onClick={() => document.getElementById("emergency-panel")?.scrollIntoView({behavior:"smooth",block:"start"})}><ShieldAlert size={17}/> Emergency & civil protection</button>
+      <div className="sidebar-bottom"><div className="data-card"><div className="data-card-head"><ShieldCheck size={15}/> DATA INTEGRITY</div><strong>OpenStreetMap reference GIS</strong><p>Roads and building footprints are imported. Live traffic telemetry is not connected.</p><div className="data-state"><span/> {gisLoaded ? `${Number(gisStats?.roads ?? 0).toLocaleString()} roads · ${Number(gisStats?.buildings ?? 0).toLocaleString()} buildings in PostGIS` : "Connecting GIS data"}</div></div><button className="nav-item" onClick={() => { setLayersOpen(true); document.querySelector(".map-workspace")?.scrollIntoView({behavior:"smooth",block:"center"}); }}><Settings2 size={17}/> Map settings</button><div className="user-row"><div className="avatar">DU</div><div><strong>Urban Operations</strong><small>Development environment</small></div><ChevronDown size={15}/></div></div>
     </aside>
     <section className="main-area">
       <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <b>Dubai 3D City Twin</b></div><div className="top-actions"><div className="connection"><span className="live-dot"/> Map service connected</div><button className="icon-btn"><Search size={17}/></button><button className="profile-btn">DU</button></div></header>
@@ -361,12 +373,18 @@ export default function App() {
         <Metric icon={<Timer/>} label="DATA FRESHNESS" value={liveTraffic?.observed_at ? new Date(liveTraffic.observed_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "Waiting"} note={liveTraffic?.observed_at ? "Last TomTom observation (local time)" : "Awaiting first provider response"} tone="violet"/>
       </div>
       <section className="map-workspace">
-        <div className="map-toolbar"><div className="map-title"><span className="map-pulse"/> SPATIAL VIEWPORT <span className="map-separator">/</span> <b>Dubai, UAE</b></div><div className="map-tools"><button className="tool-btn" onClick={() => flyTo([55.1396,25.0800],15)}><LocateFixed size={15}/> Focus Marina</button><button className="tool-btn"><Layers3 size={15}/> Layers</button><button className="tool-btn"><Settings2 size={15}/></button></div></div>
+        <div className="map-toolbar"><div className="map-title"><span className="map-pulse"/> SPATIAL VIEWPORT <span className="map-separator">/</span> <b>Dubai, UAE</b></div><div className="map-tools"><button className="tool-btn" onClick={() => flyTo([55.1396,25.0800],15)}><LocateFixed size={15}/> Focus Marina</button><button className={"tool-btn "+(layersOpen?"tool-active":"")} onClick={() => setLayersOpen(v=>!v)}><Layers3 size={15}/> Layers</button><button className="tool-btn" onClick={toggleCamera}><Settings2 size={15}/>{camera3D?"3D":"2D"}</button></div></div>
         <div className="map-canvas" ref={mapContainer}>
           <div className="map-overlay top-left"><div className="map-coord-label">CITY VIEW <span>3D</span></div><strong>Dubai Marina</strong><small>25.0800° N · 55.1396° E</small></div>
           <div className="map-overlay top-right"><div className="map-status"><span className="live-dot"/> {gisLoaded ? "OSM GIS LOADED" : mapReady ? "LOADING GIS DATA" : "LOADING MAP"}</div><small>{gisError || "PostGIS · OpenStreetMap · OpenFreeMap basemap"}</small><small className="movement-disclaimer">48 moving vehicles · road-following simulation preview · not live traffic</small><small className="movement-disclaimer">{liveTraffic?.sample_count ? `TomTom: ${liveTraffic.sample_count}/${liveTraffic.requested_samples} sampled roads · ${liveTraffic.failed_samples} failed` : liveTrafficError || "TomTom traffic feed initializing"}</small><small className="movement-disclaimer">Live sample dots are provider observations; selected points only, not full-road coverage.</small></div>
-          <div className="map-overlay bottom-left"><div className="map-legend-title">MAP LAYERS</div>{layers.map(layer => <button key={layer} className={activeLayer===layer ? "legend-row selected":"legend-row"} onClick={() => setActiveLayer(layer)}><span className={"legend-swatch "+layer.toLowerCase().replace(" ","-")}/>{layer}<span className="legend-check">{activeLayer===layer ? "●":"○"}</span></button>)}</div>
-          <div className="map-overlay bottom-right-note"><Navigation size={13}/> 3D EXPLORATION MODE</div>
+          {layersOpen && <div className="map-overlay layer-control-panel"><div className="map-legend-title">MAP LAYERS</div>
+            <label className="layer-toggle"><input type="checkbox" checked={showBuildings} onChange={e=>setShowBuildings(e.target.checked)}/> <span className="legend-swatch buildings"/> 3D buildings</label>
+            <label className="layer-toggle"><input type="checkbox" checked={showRoads} onChange={e=>setShowRoads(e.target.checked)}/> <span className="legend-swatch road-network"/> Road network</label>
+            <label className="layer-toggle"><input type="checkbox" checked={showVehicles} onChange={e=>setShowVehicles(e.target.checked)}/> <span className="legend-swatch vehicles"/> Moving vehicles <small>synthetic</small></label>
+            <label className="layer-toggle"><input type="checkbox" checked={showTraffic} onChange={e=>setShowTraffic(e.target.checked)}/> <span className="legend-swatch traffic"/> TomTom traffic points</label>
+          </div>}
+          {!layersOpen && <div className="map-overlay bottom-left layer-hint"><Layers3 size={13}/> Use Layers to switch map data</div>}
+          <div className="map-overlay bottom-right-note"><Navigation size={13}/> {camera3D?"3D":"2D"} EXPLORATION MODE</div>
           {!mapReady && <div className="map-loading"><div className="loader"/><span>Initializing Dubai spatial scene…</span></div>}
         </div>
       </section>
@@ -375,6 +393,17 @@ export default function App() {
         <section className="info-panel scenario-panel"><div className="panel-heading"><div><span className="eyebrow">TRAFFIC INTELLIGENCE</span><h3>Simulation scenarios</h3></div><span className="status-pill">{trafficScenarios.length} CONFIGURED</span></div>{trafficScenarioError ? <p>{trafficScenarioError}</p> : trafficScenarios.length === 0 ? <p>Loading scenario library…</p> : trafficScenarios.map((scenario) => { const cfg = scenario.scenario_config ?? {}; const run = trafficRuns.find((item) => item.scenario_id === scenario.id); const metric = (name:string) => run?.metrics?.find((item) => item.metric_name === name); return <div className="scenario-item" key={scenario.id}><strong>{scenario.name}</strong><p>{scenario.description}</p><div className="scenario-meta"><span>{String(cfg.vehicle_count ?? "—")} vehicles requested</span><span>{String(cfg.duration_seconds ?? "—")} sec</span><span className={run?.status === "succeeded" ? "success" : "pending"}>{run ? run.status.toUpperCase() : trafficRunsError ? "Results unavailable" : "Awaiting run"}</span></div>{run?.status === "succeeded" && <div className="simulation-results"><div><small>COMPLETED</small><b>{metric("completed_vehicles") ? Number(metric("completed_vehicles")?.metric_value).toLocaleString() : "—"}</b></div><div><small>AVG SPEED</small><b>{metric("mean_speed") ? Number(metric("mean_speed")?.metric_value).toFixed(1) + " km/h" : "—"}</b></div><div><small>TRAVEL TIME</small><b>{metric("mean_travel_time") ? Math.round(Number(metric("mean_travel_time")?.metric_value)) + " sec" : "—"}</b></div><div><small>WAITING</small><b>{metric("mean_waiting_time") ? Number(metric("mean_waiting_time")?.metric_value).toFixed(1) + " sec" : "—"}</b></div></div>}</div>; })}<p className="scenario-footnote">SUMO results use synthetic demand and OpenStreetMap reference roads; they are not live traffic observations.</p></section>
         <section className="info-panel system-panel"><div className="panel-heading"><div><span className="eyebrow">SYSTEM STATUS</span><h3>Platform services</h3></div><span className="status-pill">FOUNDATION</span></div><div className="service-row"><span>Web map & vector tiles</span><b className="ok">Available</b></div><div className="service-row"><span>Spatial database / PostGIS</span><b className={gisLoaded ? "ok" : "pending"}>{gisLoaded ? "Connected" : "Connecting"}</b></div><div className="service-row"><span>OSM GIS layers</span><b className={gisLoaded ? "ok" : "pending"}>{gisLoaded ? "Loaded" : "Loading"}</b></div><div className="service-row"><span>SUMO simulation worker</span><b className="ok">One-shot worker verified</b></div><div className="service-row"><span>IFC / BIM ingestion</span><b className="pending">Not connected</b></div></section>
       </div>
+      <section className="info-panel bim-panel" id="bim-panel">
+        <div className="panel-heading"><div><span className="eyebrow">BUILDING INFORMATION MODEL</span><h3>BIM & asset intelligence</h3></div><span className="status-pill">GIS CONTEXT ACTIVE</span></div>
+        <p>Current city geometry is GIS-derived. Select a mapped building to inspect available OSM attributes. IFC model geometry, floor plans, MEP systems, equipment registers and asset lifecycle data are not yet connected.</p>
+        <div className="bim-status-grid">
+          <div><small>3D CITY GEOMETRY</small><b className="ok">Available</b><span>OSM footprints + mapped heights</span></div>
+          <div><small>BUILDING INSPECTION</small><b className="ok">Available</b><span>Click a building on the map</span></div>
+          <div><small>IFC / REVIT MODEL</small><b className="pending">Awaiting IFC</b><span>Not yet ingested</span></div>
+          <div><small>INDOOR / MEP ASSETS</small><b className="pending">Not connected</b><span>Requires verified asset model</span></div>
+        </div>
+        {selectedAsset && <div className="selected-asset"><strong>Selected building</strong><span>{String(selectedAsset.name || selectedAsset.building || "OSM building")}</span><small>Height: {String(selectedAsset.height_m || selectedAsset.height || "Not mapped")} · Levels: {String(selectedAsset.levels || "Not mapped")} · Type: {String(selectedAsset.building || "Unknown")}</small></div>}
+      </section>
       <section className="info-panel emergency-panel" id="emergency-panel"><div className="panel-heading"><div><span className="eyebrow">CIVILIAN SAFETY & RESILIENCE</span><h3>Emergency & evacuation planning</h3></div><span className="status-pill">FOUNDATION</span></div><p>Scenario templates for fire, flood, air-raid warning sheltering and infrastructure disruption. These are planning templates, not validated evacuation outputs.</p>{emergencyError ? <p className="pending">{emergencyError}</p> : emergencyScenarios.length === 0 ? <p>Loading emergency scenario library…</p> : <div className="emergency-scenario-grid">{emergencyScenarios.map((scenario) => <div className="emergency-scenario" key={scenario.id}><div className="emergency-type">{scenario.hazard_type.replace(/_/g," ").toUpperCase()}</div><strong>{scenario.name}</strong><p>{scenario.description}</p><span className="pending">Awaiting verified inputs & simulation engine</span></div>)}</div>}<div className="emergency-boundary"><ShieldCheck size={15}/><span>Verified shelter locations, capacities, official warning zones and building floor plans are required. No shelters or live alerts are currently represented as verified.</span></div></section>
       <footer> DUBAI URBAN INTELLIGENCE <span>•</span> GIS PILOT 0.2.0 <span>•</span> MAP DATA © OPENFREEMAP / OPENSTREETMAP CONTRIBUTORS</footer>
     </section>
