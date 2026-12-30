@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as OBC from "@thatopen/components";
+import * as THREE from "three";
 
 type EngineState = {
   components: any;
@@ -115,6 +116,21 @@ export default function IfcBimViewer() {
           progressCallback: (value: number) => setProgress(Math.max(0, Math.min(100, Math.round(value * 100)))),
         },
       });
+      // Frame the imported IFC around its actual geometry instead of a fixed origin.
+      // This prevents small or offset IFC models from appearing as tiny objects.
+      try {
+        const bounds = new THREE.Box3().setFromObject(model.object);
+        if (!bounds.isEmpty()) {
+          const center = bounds.getCenter(new THREE.Vector3());
+          const size = bounds.getSize(new THREE.Vector3());
+          const span = Math.max(size.x, size.y, size.z, 1);
+          const distance = span * 1.9;
+          await engine.world.camera.controls.setLookAt(
+            center.x + distance, center.y + distance * 0.78, center.z + distance,
+            center.x, center.y, center.z, true
+          );
+        }
+      } catch { /* Keep the default camera if model bounds are unavailable. */ }
       const categories: string[] = await model.getCategories();
       const usefulCategories = categories.filter((name) =>
         /^IFC(WALL|SLAB|DOOR|WINDOW|SPACE|BUILDINGSTOREY|BEAM|COLUMN|ROOF|STAIR|FURNISHINGELEMENT|DISTRIBUTION)/i.test(name),
