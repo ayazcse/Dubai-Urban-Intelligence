@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import maplibregl, { Map as MapLibreMap } from "maplibre-gl";
-import { Activity, AlertTriangle, BarChart3, Building2, ChevronDown, Layers3, LocateFixed, MapPinned, Menu, Navigation, Radio, Route, Search, Settings2, ShieldAlert, ShieldCheck, Timer, Waves, X } from "lucide-react";
+import { Activity, AlertTriangle, BarChart3, Building2, ChevronDown, Compass, Layers3, LocateFixed, MapPinned, Menu, Minus, Navigation, Plus, Radio, Route, Search, Settings2, ShieldAlert, ShieldCheck, Timer, Waves, X } from "lucide-react";
 
 const DUBAI: [number, number] = [55.1396, 25.0800];
 const API_BASE = "https://dubai-urban-intelligence-api.onrender.com";
@@ -10,6 +10,7 @@ export default function App() {
   const mapRef = useRef<MapLibreMap | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [showBuildings, setShowBuildings] = useState(true);
+  const [showBim3D, setShowBim3D] = useState(true);
   const [showRoads, setShowRoads] = useState(true);
   const [showVehicles, setShowVehicles] = useState(true);
   const [showTraffic, setShowTraffic] = useState(true);
@@ -353,7 +354,7 @@ export default function App() {
     if (!map || !mapReady) return;
     const visibility: Array<[string, boolean]> = [
       ["dui-osm-building-footprints", showBuildings],
-      ["dui-osm-building-extrusions", showBuildings],
+      ["dui-osm-building-extrusions", showBim3D],
       ["dui-osm-roads", showRoads],
       ["dui-synthetic-vehicle-halo", showVehicles],
       ["dui-synthetic-vehicles", showVehicles],
@@ -362,7 +363,7 @@ export default function App() {
     visibility.forEach(([id, visible]) => {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
     });
-  }, [showBuildings, showRoads, showVehicles, showTraffic, mapReady, gisLoaded, liveTraffic]);
+  }, [showBuildings, showBim3D, showRoads, showVehicles, showTraffic, mapReady, gisLoaded, liveTraffic]);
 
   const flyTo = (center: [number, number], zoom = 14.5) => mapRef.current?.flyTo({ center, zoom, pitch: camera3D ? 62 : 0, bearing: camera3D ? -20 : 0, duration: 1200 });
   const toggleCamera = () => {
@@ -394,18 +395,19 @@ export default function App() {
         <Metric icon={<Timer/>} label="DATA FRESHNESS" value={liveTraffic?.observed_at ? new Date(liveTraffic.observed_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "Waiting"} note={liveTraffic?.observed_at ? "Last TomTom observation (local time)" : "Awaiting first provider response"} tone="violet"/>
       </div>
       <section className="map-workspace">
-        <div className="map-toolbar"><div className="map-title"><span className="map-pulse"/> SPATIAL VIEWPORT <span className="map-separator">/</span> <b>Dubai, UAE</b></div><div className="map-tools"><button className="tool-btn" onClick={() => flyTo([55.1396,25.0800],15)}><LocateFixed size={15}/> Focus Marina</button><button className={"tool-btn "+(layersOpen?"tool-active":"")} onClick={() => setLayersOpen(v=>!v)}><Layers3 size={15}/> Layers</button><button className="tool-btn" onClick={toggleCamera}><Settings2 size={15}/>{camera3D?"3D":"2D"}</button></div></div>
+        <div className="map-toolbar"><div className="map-title"><span className="map-pulse"/> SPATIAL VIEWPORT <span className="map-separator">/</span> <b>Dubai, UAE</b></div><div className="map-tools"><button className="tool-btn" onClick={() => flyTo([55.1396,25.0800],15)}><LocateFixed size={15}/> Marina</button><button className={"tool-btn "+(showBim3D?"tool-active":"")} onClick={() => { setShowBim3D(v=>!v); if (!camera3D) toggleCamera(); flyTo(DUBAI,15.5); }}><Building2 size={15}/> BIM 3D</button><button className={"tool-btn "+(layersOpen?"tool-active":"")} onClick={() => setLayersOpen(v=>!v)}><Layers3 size={15}/> Layers</button><button className="tool-btn" onClick={() => mapRef.current?.zoomIn({duration:350})} aria-label="Zoom in"><Plus size={15}/></button><button className="tool-btn" onClick={() => mapRef.current?.zoomOut({duration:350})} aria-label="Zoom out"><Minus size={15}/></button><button className="tool-btn" onClick={() => { mapRef.current?.easeTo({bearing:0,pitch:camera3D?58:0,duration:500}); }} aria-label="Reset compass"><Compass size={15}/></button><button className="tool-btn" onClick={toggleCamera}><Settings2 size={15}/>{camera3D?"3D":"2D"}</button></div></div>
         <div className="map-canvas" ref={mapContainer}>
           <div className="map-overlay top-left"><div className="map-coord-label">CITY VIEW <span>3D</span></div><strong>Dubai Marina</strong><small>25.0800° N · 55.1396° E</small></div>
           <div className="map-overlay top-right"><div className="map-status"><span className="live-dot"/> {gisLoaded ? "OSM GIS LOADED" : mapReady ? "LOADING GIS DATA" : "LOADING MAP"}</div><small>{gisError || "PostGIS · OpenStreetMap · OpenFreeMap basemap"}</small><small className="movement-disclaimer">48 moving vehicles · road-following simulation preview · not live traffic</small><small className="movement-disclaimer">{liveTraffic?.sample_count ? `TomTom: ${liveTraffic.sample_count}/${liveTraffic.requested_samples} sampled roads · ${liveTraffic.failed_samples} failed` : liveTrafficError || "TomTom traffic feed initializing"}</small><small className="movement-disclaimer">Live sample dots are provider observations; selected points only, not full-road coverage.</small></div>
           {layersOpen && <div className="map-overlay layer-control-panel"><div className="map-legend-title">MAP LAYERS</div>
-            <label className="layer-toggle"><input type="checkbox" checked={showBuildings} onChange={e=>setShowBuildings(e.target.checked)}/> <span className="legend-swatch buildings"/> 3D buildings</label>
+            <label className="layer-toggle"><input type="checkbox" checked={showBuildings} onChange={e=>setShowBuildings(e.target.checked)}/> <span className="legend-swatch buildings"/> Building footprints</label>
+            <label className="layer-toggle"><input type="checkbox" checked={showBim3D} onChange={e=>setShowBim3D(e.target.checked)}/> <span className="legend-swatch buildings"/> 3D building massing <small>GIS height</small></label>
             <label className="layer-toggle"><input type="checkbox" checked={showRoads} onChange={e=>setShowRoads(e.target.checked)}/> <span className="legend-swatch road-network"/> Road network</label>
             <label className="layer-toggle"><input type="checkbox" checked={showVehicles} onChange={e=>setShowVehicles(e.target.checked)}/> <span className="legend-swatch vehicles"/> Moving vehicles <small>synthetic</small></label>
             <label className="layer-toggle"><input type="checkbox" checked={showTraffic} onChange={e=>setShowTraffic(e.target.checked)}/> <span className="legend-swatch traffic"/> TomTom traffic points</label>
           </div>}
           {!layersOpen && <div className="map-overlay bottom-left layer-hint"><Layers3 size={13}/> Use Layers to switch map data</div>}
-          <div className="map-overlay bottom-right-note"><Navigation size={13}/> {camera3D?"3D":"2D"} EXPLORATION MODE</div>
+          <div className="map-overlay bottom-right-note"><Navigation size={13}/> {camera3D?"3D":"2D"} EXPLORATION MODE · {showBim3D?"3D MASSING ON":"3D MASSING OFF"}</div>
           {!mapReady && <div className="map-loading"><div className="loader"/><span>Initializing Dubai spatial scene…</span></div>}
         </div>
       </section>
@@ -416,9 +418,9 @@ export default function App() {
       </div>
       <section className="info-panel bim-panel" id="bim-panel">
         <div className="panel-heading"><div><span className="eyebrow">BUILDING INFORMATION MODEL</span><h3>BIM & asset intelligence</h3></div><span className="status-pill">GIS CONTEXT ACTIVE</span></div>
-        <p>Current city geometry is GIS-derived. Select a mapped building to inspect available OSM attributes. IFC model geometry, floor plans, MEP systems, equipment registers and asset lifecycle data are not yet connected.</p>
+        <p>3D massing is rendered from the imported PostGIS building footprints and available OSM height/level attributes. Select a building on the map to inspect its mapped properties. This is a GIS city twin foundation, not yet a surveyed Revit/IFC BIM model; indoor floors, MEP systems, equipment registers and asset lifecycle records still require source models.</p>
         <div className="bim-status-grid">
-          <div><small>3D CITY GEOMETRY</small><b className="ok">Available</b><span>OSM footprints + mapped heights</span></div>
+          <div><small>3D CITY GEOMETRY</small><b className="ok">{showBim3D ? "Visible" : "Hidden"}</b><span>OSM footprints + mapped heights; estimated levels where needed</span></div>
           <div><small>BUILDING INSPECTION</small><b className="ok">Available</b><span>Click a building on the map</span></div>
           <div><small>IFC / REVIT MODEL</small><b className="pending">Awaiting IFC</b><span>Not yet ingested</span></div>
           <div><small>INDOOR / MEP ASSETS</small><b className="pending">Not connected</b><span>Requires verified asset model</span></div>
