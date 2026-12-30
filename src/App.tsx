@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import maplibregl, { Map as MapLibreMap } from "maplibre-gl";
+import IfcBimViewer from "./components/IfcBimViewer";
 import { Activity, BarChart3, Building2, ChevronDown, Compass, Layers3, LocateFixed, MapPinned, Menu, Minus, Navigation, Plus, Radio, Route, Search, Settings2, ShieldAlert, ShieldCheck, Timer, Waves, X } from "lucide-react";
 
 const DUBAI: [number, number] = [55.1396, 25.0800];
@@ -425,7 +426,8 @@ export default function App() {
           <div><small>IFC / REVIT MODEL</small><b className="pending">Awaiting IFC</b><span>Not yet ingested</span></div>
           <div><small>INDOOR / MEP ASSETS</small><b className="pending">Not connected</b><span>Requires verified asset model</span></div>
         </div>
-        {selectedAsset && <div className="selected-asset"><strong>Selected building</strong><span>{String(selectedAsset.name || selectedAsset.building || "OSM building")}</span><small>Height: {String(selectedAsset.height_m || selectedAsset.height || "Not mapped")} · Levels: {String(selectedAsset.levels || "Not mapped")} · Type: {String(selectedAsset.building || "Unknown")}</small></div>}
+        {selectedAsset && <div className="selected-asset"><strong>Selected GIS building</strong><span>{String(selectedAsset.name || selectedAsset.building || "OSM building")}</span><small>Height: {String(selectedAsset.height_m || selectedAsset.height || "Not mapped")} · Levels: {String(selectedAsset.levels || "Not mapped")} · Type: {String(selectedAsset.building || "Unknown")}</small></div>}
+        <IfcBimViewer/>
       </section>
       <section className="info-panel emergency-panel" id="emergency-panel"><div className="panel-heading"><div><span className="eyebrow">CIVILIAN SAFETY & RESILIENCE</span><h3>Emergency & evacuation planning</h3></div><span className="status-pill">FOUNDATION</span></div><p>Scenario templates for fire, flood, air-raid warning sheltering and infrastructure disruption. These are planning templates, not validated evacuation outputs.</p>{emergencyError ? <p className="pending">{emergencyError}</p> : emergencyScenarios.length === 0 ? <p>Loading emergency scenario library…</p> : <div className="emergency-scenario-grid">{emergencyScenarios.map((scenario) => <div className="emergency-scenario" key={scenario.id}><div className="emergency-type">{scenario.hazard_type.replace(/_/g," ").toUpperCase()}</div><strong>{scenario.name}</strong><p>{scenario.description}</p><span className="pending">Awaiting verified inputs & simulation engine</span></div>)}</div>}<div className="emergency-boundary"><ShieldCheck size={15}/><span>Verified shelter locations, capacities, official warning zones and building floor plans are required. No shelters or live alerts are currently represented as verified.</span></div></section>
       <footer> DUBAI URBAN INTELLIGENCE <span>•</span> GIS PILOT 0.2.0 <span>•</span> MAP DATA © OPENFREEMAP / OPENSTREETMAP CONTRIBUTORS</footer>
