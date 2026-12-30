@@ -29,6 +29,7 @@ export default function App() {
   const [showRoads, setShowRoads] = useState(true);
   const [showVehicles, setShowVehicles] = useState(true);
   const [showTraffic, setShowTraffic] = useState(true);
+  const [showNetworkTraffic, setShowNetworkTraffic] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const [showBimWorkspace, setShowBimWorkspace] = useState(false);
   const [camera3D, setCamera3D] = useState(true);
@@ -434,6 +435,34 @@ export default function App() {
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map || !mapReady || !gisLoaded) return;
+    const sourceId = "dui-tomtom-network-flow-source";
+    const layerId = "dui-tomtom-network-flow";
+    if (!map.getSource(sourceId)) {
+      map.addSource(sourceId, {
+        type: "raster",
+        tiles: [`${API_BASE}/api/v1/traffic/tiles/flow/{z}/{x}/{y}?style=dark`],
+        tileSize: 256,
+        minzoom: 5,
+        maxzoom: 22,
+        attribution: "Traffic © TomTom",
+      });
+    }
+    if (!map.getLayer(layerId)) {
+      map.addLayer({
+        id: layerId,
+        type: "raster",
+        source: sourceId,
+        paint: { "raster-opacity": 0.88, "raster-fade-duration": 180 },
+        layout: { visibility: showNetworkTraffic ? "visible" : "none" },
+      }, map.getLayer("dui-3d-road-vehicles") ? "dui-3d-road-vehicles" : undefined);
+    } else {
+      map.setLayoutProperty(layerId, "visibility", showNetworkTraffic ? "visible" : "none");
+    }
+  }, [mapReady, gisLoaded, showNetworkTraffic]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map || !mapReady) return;
     const visibility: Array<[string, boolean]> = [
       ["dui-osm-building-footprints", showBuildings],
@@ -494,6 +523,7 @@ export default function App() {
             <label className="layer-toggle"><input type="checkbox" checked={showRoads} onChange={e=>setShowRoads(e.target.checked)}/> <span className="legend-swatch road-network"/> Road network</label>
             <label className="layer-toggle"><input type="checkbox" checked={showVehicles} onChange={e=>setShowVehicles(e.target.checked)}/> <span className="legend-swatch vehicles"/> 3D moving cars <small>speed-conditioned preview</small></label>
             <label className="layer-toggle"><input type="checkbox" checked={showTraffic} onChange={e=>setShowTraffic(e.target.checked)}/> <span className="legend-swatch traffic"/> TomTom traffic points</label>
+            <label className="layer-toggle"><input type="checkbox" checked={showNetworkTraffic} onChange={e=>setShowNetworkTraffic(e.target.checked)}/> <span className="legend-swatch traffic"/> TomTom live network flow <small>all mapped roads · tile feed</small></label>
           </div>}
           {!layersOpen && <div className="map-overlay bottom-left layer-hint"><Layers3 size={13}/> Use Layers to switch map data</div>}
           <div className="map-overlay bottom-right-note"><Navigation size={13}/> {camera3D?"3D":"2D"} EXPLORATION MODE · {showBim3D?"3D MASSING ON":"3D MASSING OFF"}</div>
