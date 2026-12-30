@@ -20,7 +20,6 @@ export default function App() {
       zoom: 13.1,
       pitch: 58,
       bearing: -18,
-      antialias: true,
       attributionControl: false,
     });
     mapRef.current = map;
