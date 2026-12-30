@@ -182,32 +182,48 @@ export default function App() {
 
           // Animated visual preview follows real OSM road geometries. Motion is
           // synthetic and must never be presented as observed/live traffic.
-          const movementPaths: number[][][] = roadFeatures.flatMap((feature: any) => {
+          const allMovementPaths: number[][][] = roadFeatures.flatMap((feature: any) => {
             if (feature.geometry?.type === "LineString") return [feature.geometry.coordinates];
             if (feature.geometry?.type === "MultiLineString") return feature.geometry.coordinates;
             return [];
           }).filter((line: number[][]) => line.length >= 2);
-          if (movementPaths.length > 0) {
+          const movementPaths = allMovementPaths.filter((line) => {
+            const middle = line[Math.floor(line.length / 2)];
+            return middle[0] >= 55.115 && middle[0] <= 55.18 && middle[1] >= 25.055 && middle[1] <= 25.11;
+          });
+          const visibleMovementPaths = movementPaths.length ? movementPaths : allMovementPaths;
+          if (visibleMovementPaths.length > 0) {
             map.addSource("dui-synthetic-movement", {
               type: "geojson",
               data: { type: "FeatureCollection", features: [] },
+            });
+            map.addLayer({
+              id: "dui-synthetic-vehicle-halo",
+              type: "circle",
+              source: "dui-synthetic-movement",
+              paint: {
+                "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 7, 16, 12],
+                "circle-color": ["match", ["get", "class"], "service", "#f3bd72", "#45d7d0"],
+                "circle-opacity": 0.28,
+                "circle-blur": 0.8,
+              },
             });
             map.addLayer({
               id: "dui-synthetic-vehicles",
               type: "circle",
               source: "dui-synthetic-movement",
               paint: {
-                "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 2.5, 16, 5],
-                "circle-color": ["match", ["get", "class"], "service", "#f3bd72", "#45d7d0"],
-                "circle-stroke-color": "#071522",
-                "circle-stroke-width": 1.2,
-                "circle-opacity": 0.96,
+                "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 4.5, 16, 7],
+                "circle-color": ["match", ["get", "class"], "service", "#ffc36f", "#55f0e4"],
+                "circle-stroke-color": "#061321",
+                "circle-stroke-width": 1.8,
+                "circle-opacity": 1,
               },
             });
-            const fleet = Array.from({ length: 28 }, (_, index) => ({
-              path: movementPaths[(index * 31) % movementPaths.length],
+            const fleet = Array.from({ length: 48 }, (_, index) => ({
+              path: visibleMovementPaths[(index * 31) % visibleMovementPaths.length],
               offset: index / 28,
-              speed: 0.000012 + (index % 5) * 0.0000025,
+              speed: 0.000009 + (index % 5) * 0.0000018,
               vehicleClass: index % 6 === 0 ? "service" : "vehicle",
             }));
             let frame = 0;
@@ -348,7 +364,7 @@ export default function App() {
         <div className="map-toolbar"><div className="map-title"><span className="map-pulse"/> SPATIAL VIEWPORT <span className="map-separator">/</span> <b>Dubai, UAE</b></div><div className="map-tools"><button className="tool-btn" onClick={() => flyTo([55.1396,25.0800],15)}><LocateFixed size={15}/> Focus Marina</button><button className="tool-btn"><Layers3 size={15}/> Layers</button><button className="tool-btn"><Settings2 size={15}/></button></div></div>
         <div className="map-canvas" ref={mapContainer}>
           <div className="map-overlay top-left"><div className="map-coord-label">CITY VIEW <span>3D</span></div><strong>Dubai Marina</strong><small>25.0800° N · 55.1396° E</small></div>
-          <div className="map-overlay top-right"><div className="map-status"><span className="live-dot"/> {gisLoaded ? "OSM GIS LOADED" : mapReady ? "LOADING GIS DATA" : "LOADING MAP"}</div><small>{gisError || "PostGIS · OpenStreetMap · OpenFreeMap basemap"}</small><small className="movement-disclaimer">28 moving markers · synthetic preview · not live traffic</small><small className="movement-disclaimer">{liveTraffic?.sample_count ? `TomTom: ${liveTraffic.sample_count}/${liveTraffic.requested_samples} sampled roads · ${liveTraffic.failed_samples} failed` : liveTrafficError || "TomTom traffic feed initializing"}</small><small className="movement-disclaimer">Live sample dots are provider observations; selected points only, not full-road coverage.</small></div>
+          <div className="map-overlay top-right"><div className="map-status"><span className="live-dot"/> {gisLoaded ? "OSM GIS LOADED" : mapReady ? "LOADING GIS DATA" : "LOADING MAP"}</div><small>{gisError || "PostGIS · OpenStreetMap · OpenFreeMap basemap"}</small><small className="movement-disclaimer">48 moving vehicles · road-following simulation preview · not live traffic</small><small className="movement-disclaimer">{liveTraffic?.sample_count ? `TomTom: ${liveTraffic.sample_count}/${liveTraffic.requested_samples} sampled roads · ${liveTraffic.failed_samples} failed` : liveTrafficError || "TomTom traffic feed initializing"}</small><small className="movement-disclaimer">Live sample dots are provider observations; selected points only, not full-road coverage.</small></div>
           <div className="map-overlay bottom-left"><div className="map-legend-title">MAP LAYERS</div>{layers.map(layer => <button key={layer} className={activeLayer===layer ? "legend-row selected":"legend-row"} onClick={() => setActiveLayer(layer)}><span className={"legend-swatch "+layer.toLowerCase().replace(" ","-")}/>{layer}<span className="legend-check">{activeLayer===layer ? "●":"○"}</span></button>)}</div>
           <div className="map-overlay bottom-right-note"><Navigation size={13}/> 3D EXPLORATION MODE</div>
           {!mapReady && <div className="map-loading"><div className="loader"/><span>Initializing Dubai spatial scene…</span></div>}
