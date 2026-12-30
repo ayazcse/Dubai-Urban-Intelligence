@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import maplibregl, { Map as MapLibreMap } from "maplibre-gl";
-import IfcBimViewer from "./components/IfcBimViewer";
+const IfcBimViewer = lazy(() => import("./components/IfcBimViewer"));
 import CityVehiclesLayer from "./components/CityVehiclesLayer";
 import { Activity, BarChart3, Building2, ChevronDown, Compass, Layers3, LocateFixed, MapPinned, Menu, Minus, Navigation, Plus, Radio, Route, Search, Settings2, ShieldAlert, ShieldCheck, Timer, Waves, X } from "lucide-react";
 
@@ -374,7 +374,7 @@ export default function App() {
           </div>}
           {!layersOpen && <div className="map-overlay bottom-left layer-hint"><Layers3 size={13}/> Use Layers to switch map data</div>}
           <div className="map-overlay bottom-right-note"><Navigation size={13}/> {camera3D?"3D":"2D"} EXPLORATION MODE · {showBim3D?"3D MASSING ON":"3D MASSING OFF"}</div>
-          {showBimWorkspace && <div className="city-bim-dock"><div className="city-bim-dock-head"><div><strong>INTEGRATED CITY / BIM WORKSPACE</strong><small>{selectedAsset ? "Selected GIS context: " + String(selectedAsset.name || selectedAsset.building || "Building") : "Select a mapped building, then load its verified IFC model"}</small></div><button type="button" onClick={() => setShowBimWorkspace(false)} aria-label="Close BIM workspace">×</button></div><div className="city-bim-context"><span>MAP CONTEXT</span><b>{selectedAsset ? String(selectedAsset.name || selectedAsset.building || "Selected building") : "Dubai Marina · city GIS"}</b><small>GIS building footprints and heights are not IFC. Uploaded IFC remains un-georeferenced until its survey coordinates are supplied.</small></div><IfcBimViewer/></div>}
+          {showBimWorkspace && <div className="city-bim-dock"><div className="city-bim-dock-head"><div><strong>INTEGRATED CITY / BIM WORKSPACE</strong><small>{selectedAsset ? "Selected GIS context: " + String(selectedAsset.name || selectedAsset.building || "Building") : "Select a mapped building, then load its verified IFC model"}</small></div><button type="button" onClick={() => setShowBimWorkspace(false)} aria-label="Close BIM workspace">×</button></div><div className="city-bim-context"><span>MAP CONTEXT</span><b>{selectedAsset ? String(selectedAsset.name || selectedAsset.building || "Selected building") : "Dubai Marina · city GIS"}</b><small>GIS building footprints and heights are not IFC. Uploaded IFC remains un-georeferenced until its survey coordinates are supplied.</small></div><Suspense fallback={<div className="ifc-loading-shell"><span className="loader"/><small>Loading openBIM engine…</small></div>}><IfcBimViewer/></Suspense></div>}
           {!mapReady && <div className="map-loading"><div className="loader"/><span>Initializing Dubai spatial scene…</span></div>}
         </div>
       </section>
