@@ -826,6 +826,8 @@ def calculate_live_traffic_route(request: TrafficRouteRequest):
         "traffic_enabled": True,
         "route_count": len(routes),
         "routes": routes,
+        "origin": [request.origin_lon, request.origin_lat],
+        "destination": [request.destination_lon, request.destination_lat],
         "observed_at": datetime.now(timezone.utc).isoformat(),
         "coverage_note": "Provider traffic-aware routing for the selected origin and destination. ETA can change with traffic and provider coverage.",
     }
