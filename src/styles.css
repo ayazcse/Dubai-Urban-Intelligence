@@ -129,3 +129,33 @@
 @media(max-width:1050px){.city-bim-dock{width:min(570px,55%)}}
 @media(max-width:850px){.city-bim-dock{left:10px;right:10px;width:auto}.city-bim-dock .ifc-layout{grid-template-columns:minmax(0,1fr) 190px}}
 @media(max-width:560px){.city-bim-dock .ifc-layout{grid-template-columns:1fr}.city-bim-dock .ifc-viewport-wrap,.city-bim-dock .ifc-viewport{min-height:280px}}
+
+
+/* Operational analytics driven by persisted provider observations */
+.traffic-analytics-panel{min-width:0}
+.analytics-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0 10px}
+.analytics-kpis>div{background:#102235;border:1px solid #20394b;border-radius:6px;padding:8px;min-width:0}
+.analytics-kpis small{display:block;font:8px 'DM Mono';letter-spacing:.6px;color:#8099ab}
+.analytics-kpis b{display:block;margin-top:5px;font:600 14px Manrope;color:#e3edf4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.traffic-chart{height:85px;display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;align-items:end;padding:8px 7px 0;background:#0a1724;border:1px solid #1e3447;border-radius:6px}
+.traffic-bar-column{height:100%;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;gap:4px}
+.traffic-bar-track{height:58px;display:flex;align-items:flex-end;justify-content:center}
+.traffic-bar-track i{display:block;width:100%;min-height:0;background:linear-gradient(180deg,#5ce0d6,#238b9d);border-radius:2px 2px 0 0;box-shadow:0 0 9px #3ac9ca20;transition:height .25s ease}
+.traffic-bar-column small{height:12px;text-align:center;color:#6e879b;font:7px 'DM Mono';white-space:nowrap}
+.analytics-road-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:10px}
+.analytics-road-row{display:flex;align-items:center;justify-content:space-between;gap:7px;min-width:0;padding:7px 8px;background:#102235;border:1px solid #20394b;border-radius:5px}
+.analytics-road-row>span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.analytics-road-row b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 9px Manrope;color:#d3e1e9}
+.analytics-road-row small{font:7px 'DM Mono';color:#758fa2}
+.analytics-road-row strong{flex:0 0 auto;font:9px 'DM Mono';color:#65d8c1;white-space:nowrap}
+.analytics-road-row strong.road-closed{color:#ff8585}
+.analytics-note{font:8px 'DM Mono'!important;color:#748da0!important;line-height:1.5;margin:9px 0 0!important}
+
+/* IFC model modes expose the real imported interior without inventing geometry */
+.ifc-view-modes{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:8px 9px;margin:-2px 0 10px;background:#0d2030;border:1px solid #223d50;border-radius:6px}
+.ifc-view-modes>span{font:8px 'DM Mono';letter-spacing:.7px;color:#7692a6;margin-right:2px}
+.ifc-view-modes button{height:27px;padding:0 9px;border:1px solid #294257;border-radius:4px;background:#11283a;color:#9cb3c1;font:9px 'DM Sans';cursor:pointer}
+.ifc-view-modes button.active{border-color:#3b9da3;background:#12343c;color:#d8f5f2}
+.ifc-view-modes button:disabled{opacity:.42;cursor:not-allowed}
+.ifc-view-modes small{flex-basis:100%;font-size:8px;color:#718da0;line-height:1.4}
+@media(max-width:850px){.analytics-road-list{grid-template-columns:1fr}.analytics-kpis b{font-size:12px}}
