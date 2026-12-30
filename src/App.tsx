@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import maplibregl, { Map as MapLibreMap } from "maplibre-gl";
-import { Activity, AlertTriangle, BarChart3, Building2, ChevronDown, Compass, Layers3, LocateFixed, MapPinned, Menu, Minus, Navigation, Plus, Radio, Route, Search, Settings2, ShieldAlert, ShieldCheck, Timer, Waves, X } from "lucide-react";
+import { Activity, BarChart3, Building2, ChevronDown, Compass, Layers3, LocateFixed, MapPinned, Menu, Minus, Navigation, Plus, Radio, Route, Search, Settings2, ShieldAlert, ShieldCheck, Timer, Waves, X } from "lucide-react";
 
 const DUBAI: [number, number] = [55.1396, 25.0800];
 const API_BASE = "https://dubai-urban-intelligence-api.onrender.com";
