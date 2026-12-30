@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import maplibregl, { Map as MapLibreMap } from "maplibre-gl";
-import { Activity, AlertTriangle, BarChart3, Building2, ChevronDown, Cloud, Layers3, LocateFixed, MapPinned, Menu, Navigation, Radio, Route, Search, Settings2, ShieldCheck, Signal, Timer, Waves, X } from "lucide-react";
+import { Activity, AlertTriangle, BarChart3, Building2, ChevronDown, Layers3, LocateFixed, MapPinned, Menu, Navigation, Radio, Route, Search, Settings2, ShieldCheck, Timer, Waves, X } from "lucide-react";
 
 const DUBAI: [number, number] = [55.1396, 25.0800];
 
@@ -21,7 +21,7 @@ export default function App() {
       pitch: 58,
       bearing: -18,
       antialias: true,
-      attributionControl: true,
+      attributionControl: false,
     });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
@@ -39,7 +39,6 @@ export default function App() {
           return source.type === "vector";
         });
         if (sourceId) {
-          const source = map.getStyle().sources[sourceId] as { url?: string; tiles?: string[] };
           const sourceLayer = "building";
           try {
             map.addLayer({
