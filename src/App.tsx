@@ -80,7 +80,7 @@ export default function App() {
       }
     };
     void loadLiveTraffic();
-    const interval = window.setInterval(loadLiveTraffic, 5 * 60 * 1000);
+    const interval = window.setInterval(loadLiveTraffic, 15 * 60 * 1000);
     return () => { active = false; window.clearInterval(interval); };
   }, []);
 
