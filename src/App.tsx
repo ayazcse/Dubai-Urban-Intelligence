@@ -64,8 +64,8 @@ export default function App() {
         try {
           const [summaryResponse, roadsResponse, buildingsResponse] = await Promise.all([
             fetch(`${API_BASE}/api/v1/summary`),
-            fetch(`${API_BASE}/api/v1/roads?limit=500`),
-            fetch(`${API_BASE}/api/v1/buildings?limit=500`),
+            fetch(`${API_BASE}/api/v1/roads/geojson?limit=10000`),
+            fetch(`${API_BASE}/api/v1/buildings/geojson?limit=10000`),
           ]);
           if (!summaryResponse.ok || !roadsResponse.ok || !buildingsResponse.ok) {
             throw new Error("GIS API returned an unsuccessful response");
@@ -73,14 +73,8 @@ export default function App() {
           const summary = await summaryResponse.json();
           const roads = await roadsResponse.json();
           const buildings = await buildingsResponse.json();
-          const roadFeatures = roads.filter((item: any) => item.geometry).map((item: any) => ({
-            type: "Feature", geometry: item.geometry,
-            properties: { name: item.name, road_class: item.road_class, lanes: item.lanes, one_way: item.one_way },
-          }));
-          const buildingFeatures = buildings.filter((item: any) => item.geometry).map((item: any) => ({
-            type: "Feature", geometry: item.geometry,
-            properties: { name: item.name, building_type: item.building_type, height_m: item.height_m, levels: item.levels },
-          }));
+          const roadFeatures = roads.features ?? [];
+          const buildingFeatures = buildings.features ?? [];
           map.addSource("dui-osm-roads-source", {
             type: "geojson",
             data: { type: "FeatureCollection", features: roadFeatures } as any,
@@ -145,7 +139,7 @@ export default function App() {
   }, [activeLayer, gisLoaded]);
 
   const flyTo = (center: [number, number], zoom = 14.5) => mapRef.current?.flyTo({ center, zoom, pitch: 62, bearing: -20, duration: 1500 });
-  const layers = ["Buildings", "Road network", "Districts"];
+  const layers = ["Buildings", "Road network"];
 
   return <main className="app-shell">
     <aside className="sidebar">
@@ -158,7 +152,7 @@ export default function App() {
       <button className="nav-item"><BarChart3 size={17}/> Urban analytics</button>
       <button className="nav-item"><Route size={17}/> Scenario simulator</button>
       <button className="nav-item"><Waves size={17}/> Environment</button>
-      <div className="sidebar-bottom"><div className="data-card"><div className="data-card-head"><ShieldCheck size={15}/> DATA INTEGRITY</div><strong>OpenStreetMap reference GIS</strong><p>Roads and building footprints are imported. Live traffic telemetry is not connected.</p><div className="data-state"><span/> {gisLoaded ? "12,123 GIS records in PostGIS" : "Connecting GIS data"}</div></div><button className="nav-item"><Settings2 size={17}/> Workspace settings</button><div className="user-row"><div className="avatar">DU</div><div><strong>Urban Operations</strong><small>Development environment</small></div><ChevronDown size={15}/></div></div>
+      <div className="sidebar-bottom"><div className="data-card"><div className="data-card-head"><ShieldCheck size={15}/> DATA INTEGRITY</div><strong>OpenStreetMap reference GIS</strong><p>Roads and building footprints are imported. Live traffic telemetry is not connected.</p><div className="data-state"><span/> {gisLoaded ? `${Number(gisStats?.roads ?? 0).toLocaleString()} roads · ${Number(gisStats?.buildings ?? 0).toLocaleString()} buildings in PostGIS` : "Connecting GIS data"}</div></div><button className="nav-item"><Settings2 size={17}/> Workspace settings</button><div className="user-row"><div className="avatar">DU</div><div><strong>Urban Operations</strong><small>Development environment</small></div><ChevronDown size={15}/></div></div>
     </aside>
     <section className="main-area">
       <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <b>Dubai 3D City Twin</b></div><div className="top-actions"><div className="connection"><span className="live-dot"/> Map service connected</div><button className="icon-btn"><Search size={17}/></button><button className="profile-btn">DU</button></div></header>
@@ -181,9 +175,9 @@ export default function App() {
       </section>
       <div className="bottom-grid">
         <section className="info-panel"><div className="panel-heading"><div><span className="eyebrow">CURRENT FOCUS</span><h3>Dubai Marina Corridor</h3></div><button className="text-btn" onClick={() => flyTo([55.1396,25.0800],15)}>Explore <Navigation size={13}/></button></div><p>Initial pilot geography for road-network analysis, traffic simulation and infrastructure context. Operational traffic measurements will appear only after a verified feed or calibrated simulation is connected.</p><div className="panel-tags"><span><MapPinned size={12}/> GIS context</span><span><Building2 size={12}/> 3D building context</span><span><AlertTriangle size={12}/> Traffic feed pending</span></div></section>
-        <section className="info-panel system-panel"><div className="panel-heading"><div><span className="eyebrow">SYSTEM STATUS</span><h3>Platform services</h3></div><span className="status-pill">FOUNDATION</span></div><div className="service-row"><span>Web map & vector tiles</span><b className="ok">Available</b></div><div className="service-row"><span>Spatial database / PostGIS</span><b className="pending">Not connected</b></div><div className="service-row"><span>SUMO simulation worker</span><b className="pending">Not connected</b></div><div className="service-row"><span>IFC / BIM ingestion</span><b className="pending">Not connected</b></div></section>
+        <section className="info-panel system-panel"><div className="panel-heading"><div><span className="eyebrow">SYSTEM STATUS</span><h3>Platform services</h3></div><span className="status-pill">FOUNDATION</span></div><div className="service-row"><span>Web map & vector tiles</span><b className="ok">Available</b></div><div className="service-row"><span>Spatial database / PostGIS</span><b className={gisLoaded ? "ok" : "pending"}>{gisLoaded ? "Connected" : "Connecting"}</b></div><div className="service-row"><span>OSM GIS layers</span><b className={gisLoaded ? "ok" : "pending"}>{gisLoaded ? "Loaded" : "Loading"}</b></div><div className="service-row"><span>SUMO simulation worker</span><b className="pending">Not connected</b></div><div className="service-row"><span>IFC / BIM ingestion</span><b className="pending">Not connected</b></div></section>
       </div>
-      <footer> DUBAI URBAN INTELLIGENCE <span>•</span> DEVELOPMENT BUILD 0.1.0 <span>•</span> MAP DATA © OPENFREEMAP / OPENSTREETMAP CONTRIBUTORS</footer>
+      <footer> DUBAI URBAN INTELLIGENCE <span>•</span> GIS PILOT 0.2.0 <span>•</span> MAP DATA © OPENFREEMAP / OPENSTREETMAP CONTRIBUTORS</footer>
     </section>
   </main>;
 }
