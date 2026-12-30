@@ -349,3 +349,87 @@ def optional_osm_bootstrap() -> None:
             # Keep the API available even if the public Overpass service is temporarily unavailable.
             print("OSM_BOOTSTRAP_ERROR=" + str(exc)[:1500])
     threading.Thread(target=_worker, name="osm-bootstrap", daemon=True).start()
+
+
+# Traffic simulation scenario registry. Runs are queued until a SUMO worker is deployed.
+@app.get("/api/v1/traffic/scenarios")
+def list_traffic_scenarios():
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                select id, name, description, scenario_config, created_at, updated_at
+                from public.traffic_scenarios
+                order by updated_at desc
+                limit 100
+            """)
+            return cur.fetchall()
+
+
+@app.post("/api/v1/traffic/scenarios")
+def create_traffic_scenario(payload: dict[str, Any]):
+    name = str(payload.get("name", "")).strip()
+    if not name or len(name) > 160:
+        raise HTTPException(status_code=400, detail="name is required and must be at most 160 characters")
+    description = payload.get("description")
+    config = payload.get("scenario_config", {})
+    if not isinstance(config, dict):
+        raise HTTPException(status_code=400, detail="scenario_config must be a JSON object")
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                insert into public.traffic_scenarios (name, description, scenario_config)
+                values (%s, %s, %s::jsonb)
+                returning id, name, description, scenario_config, created_at, updated_at
+            """, (name, description, json.dumps(config)))
+            return cur.fetchone()
+
+
+@app.post("/api/v1/traffic/scenarios/{scenario_id}/runs")
+def queue_simulation_run(scenario_id: str, payload: dict[str, Any] | None = None):
+    metadata = payload or {}
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("select id from public.traffic_scenarios where id = %s", (scenario_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Traffic scenario not found")
+            cur.execute("""
+                insert into public.simulation_runs (scenario_id, engine, status, input_metadata)
+                values (%s, 'sumo', 'queued', %s::jsonb)
+                returning id, scenario_id, engine, status, requested_at
+            """, (scenario_id, json.dumps(metadata)))
+            return cur.fetchone()
+
+
+@app.get("/api/v1/traffic/runs")
+def list_simulation_runs(limit: int = 50):
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=400, detail="limit must be between 1 and 200")
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                select r.id, r.scenario_id, s.name as scenario_name, r.engine, r.status,
+                       r.requested_at, r.started_at, r.finished_at, r.error_summary
+                from public.simulation_runs r
+                join public.traffic_scenarios s on s.id = r.scenario_id
+                order by r.requested_at desc
+                limit %s
+            """, (limit,))
+            return cur.fetchall()
+
+
+@app.get("/api/v1/traffic/runs/{run_id}/metrics")
+def get_simulation_metrics(run_id: str):
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("select id, status from public.simulation_runs where id = %s", (run_id,))
+            run = cur.fetchone()
+            if not run:
+                raise HTTPException(status_code=404, detail="Simulation run not found")
+            cur.execute("""
+                select metric_name, metric_value, unit, segment_ref,
+                       time_step_seconds, metadata
+                from public.simulation_metrics
+                where run_id = %s
+                order by time_step_seconds nulls first, metric_name
+            """, (run_id,))
+            return {"run": run, "metrics": cur.fetchall()}
