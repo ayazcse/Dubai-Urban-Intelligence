@@ -156,7 +156,7 @@ export default function IfcBimViewer() {
 
   const inspectElement = async (row: ElementRow) => {
     const engine = engineRef.current;
-    const model = engine ? [...engine.fragments.list].map((entry: any) => entry[1]).at(-1) : null;
+    const model = engine ? (() => { const models = [...engine.fragments.list].map((entry: any) => entry[1]); return models[models.length - 1] ?? null; })() : null;
     if (!model) return;
     setBusyProperties(true);
     setSelectedLabel(row.name);
