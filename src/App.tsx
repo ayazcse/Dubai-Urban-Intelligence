@@ -272,6 +272,37 @@ export default function App() {
         },
       });
     }
+    const showTrafficDetails = (event: maplibregl.MapMouseEvent) => {
+      const feature = map.queryRenderedFeatures(event.point, { layers: ["dui-tomtom-live-traffic-points"] })[0];
+      if (!feature) return;
+      const p = feature.properties ?? {};
+      const card = document.createElement("div");
+      card.style.cssText = "font:12px/1.5 system-ui;min-width:190px;color:#102033";
+      const heading = document.createElement("strong");
+      heading.textContent = String(p.road_name || "Road traffic");
+      card.appendChild(heading);
+      const details = document.createElement("div");
+      details.textContent = `Current: ${p.current_speed_kph ?? "—"} km/h · Free-flow: ${p.free_flow_speed_kph ?? "—"} km/h`;
+      card.appendChild(details);
+      const closure = document.createElement("div");
+      closure.textContent = p.road_closure === true || p.road_closure === "true" ? "Provider reports road closure" : "No closure reported by provider";
+      card.appendChild(closure);
+      const timestamp = document.createElement("small");
+      timestamp.textContent = `Observed: ${p.observed_at || "timestamp unavailable"}`;
+      card.appendChild(timestamp);
+      new maplibregl.Popup({ closeButton: true, maxWidth: "280px" })
+        .setLngLat(event.lngLat).setDOMContent(card).addTo(map);
+    };
+    const setPointer = () => { map.getCanvas().style.cursor = "pointer"; };
+    const clearPointer = () => { map.getCanvas().style.cursor = ""; };
+    map.on("click", "dui-tomtom-live-traffic-points", showTrafficDetails);
+    map.on("mouseenter", "dui-tomtom-live-traffic-points", setPointer);
+    map.on("mouseleave", "dui-tomtom-live-traffic-points", clearPointer);
+    return () => {
+      map.off("click", "dui-tomtom-live-traffic-points", showTrafficDetails);
+      map.off("mouseenter", "dui-tomtom-live-traffic-points", setPointer);
+      map.off("mouseleave", "dui-tomtom-live-traffic-points", clearPointer);
+    };
   }, [liveTraffic, mapReady]);
 
   useEffect(() => {
