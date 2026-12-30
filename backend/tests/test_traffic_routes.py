@@ -133,3 +133,68 @@ class TrafficRouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeTileResponse:
+    def __init__(self, payload, content_type="image/png"):
+        self.payload = payload
+        self.headers = {"Content-Type": content_type}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
+
+    def read(self):
+        return self.payload
+
+
+class TrafficTileTests(unittest.TestCase):
+    def setUp(self):
+        with main._TOMTOM_TILE_CACHE_LOCK:
+            main._TOMTOM_TILE_CACHE.clear()
+
+    @patch.dict(os.environ, {"TOMTOM_API_KEY": "test-key"})
+    def test_tile_returns_png_and_uses_secure_header_auth(self):
+        captured = {}
+        png = b"\x89PNG\r\n\x1a\n-test-tile"
+
+        def fake_urlopen(request, timeout):
+            captured["url"] = request.full_url
+            captured["headers"] = request.headers
+            captured["timeout"] = timeout
+            return FakeTileResponse(png)
+
+        with patch.object(main.urllib.request, "urlopen", side_effect=fake_urlopen):
+            response = main.tomtom_traffic_flow_tile(14, 9860, 6230, "dark")
+
+        self.assertEqual(response.body, png)
+        self.assertEqual(response.media_type, "image/png")
+        self.assertEqual(captured["headers"].get("Tomtom-api-key"), "test-key")
+        self.assertIn("apiVersion=2", captured["url"])
+        self.assertIn("style=dark", captured["url"])
+        self.assertEqual(response.headers["X-Traffic-Cache"], "MISS")
+
+    @patch.dict(os.environ, {"TOMTOM_API_KEY": "test-key"})
+    def test_tile_cache_avoids_duplicate_provider_request(self):
+        png = b"\x89PNG\r\n\x1a\n-cached"
+        with patch.object(main.urllib.request, "urlopen", return_value=FakeTileResponse(png)) as request:
+            first = main.tomtom_traffic_flow_tile(14, 9860, 6230, "dark")
+            second = main.tomtom_traffic_flow_tile(14, 9860, 6230, "dark")
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(first.body, second.body)
+        self.assertEqual(second.headers["X-Traffic-Cache"], "HIT")
+
+    def test_invalid_tile_coordinates_are_rejected(self):
+        with self.assertRaises(HTTPException) as raised:
+            main.tomtom_traffic_flow_tile(3, 0, 0, "dark")
+        self.assertEqual(raised.exception.status_code, 400)
+
+    @patch.dict(os.environ, {"TOMTOM_API_KEY": "test-key"})
+    def test_invalid_image_content_type_is_rejected(self):
+        with patch.object(main.urllib.request, "urlopen", return_value=FakeTileResponse(b"not-png", "application/json")):
+            with self.assertRaises(HTTPException) as raised:
+                main.tomtom_traffic_flow_tile(14, 9860, 6230, "dark")
+        self.assertEqual(raised.exception.status_code, 502)
+
