@@ -34,6 +34,26 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    const loadLiveTraffic = async () => {
+      try {
+        const response = await fetch(`${API_BASE}/api/v1/traffic/live`);
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.detail || `Traffic API error (${response.status})`);
+        }
+        const data = await response.json();
+        if (active) { setLiveTraffic(data); setLiveTrafficError(""); }
+      } catch (error) {
+        if (active) setLiveTrafficError(error instanceof Error ? error.message : "Live traffic unavailable");
+      }
+    };
+    void loadLiveTraffic();
+    const interval = window.setInterval(loadLiveTraffic, 15 * 60 * 1000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, []);
+
+  useEffect(() => {
     const loadTrafficRuns = async () => {
       try {
         const response = await fetch(`${API_BASE}/api/v1/traffic/runs?limit=20`);
@@ -234,6 +254,25 @@ export default function App() {
     });
     return () => { map.remove(); mapRef.current = null; };
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !liveTraffic) return;
+    const data = { type: "FeatureCollection", features: liveTraffic.features ?? [] } as any;
+    const source = map.getSource("dui-tomtom-live-traffic") as maplibregl.GeoJSONSource | undefined;
+    if (source) source.setData(data);
+    else {
+      map.addSource("dui-tomtom-live-traffic", { type: "geojson", data });
+      map.addLayer({
+        id: "dui-tomtom-live-traffic-points", type: "circle", source: "dui-tomtom-live-traffic",
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 5, 16, 9],
+          "circle-color": ["case", ["==", ["get", "road_closure"], true], "#ef4444", ["<", ["coalesce", ["get", "current_speed_kph"], 0], ["*", ["coalesce", ["get", "free_flow_speed_kph"], 1], 0.35]], "#ef4444", ["<", ["coalesce", ["get", "current_speed_kph"], 0], ["*", ["coalesce", ["get", "free_flow_speed_kph"], 1], 0.65]], "#f59e0b", "#22c55e"],
+          "circle-stroke-color": "#081522", "circle-stroke-width": 1.8, "circle-opacity": 0.95,
+        },
+      });
+    }
+  }, [liveTraffic, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
