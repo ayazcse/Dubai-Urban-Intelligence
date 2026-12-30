@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: sumo-one-shot
+  cancel-in-progress: true
+
 jobs:
   run-one-simulation:
     runs-on: ubuntu-latest
@@ -21,9 +25,15 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install SUMO
+        timeout-minutes: 15
         run: |
-          sudo apt-get update
-          sudo apt-get install -y sumo sumo-tools
+          set -euxo pipefail
+          echo "Refreshing Ubuntu package index..."
+          timeout 8m sudo apt-get update -qq
+          echo "Installing SUMO..."
+          timeout 6m sudo apt-get install -y --no-install-recommends sumo sumo-tools
+          command -v sumo
+          command -v netconvert
           sumo --version
           netconvert --version
 
@@ -31,9 +41,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: worker/requirements.txt
 
       - name: Install worker dependencies
-        run: python -m pip install -r worker/requirements.txt
+        run: python -m pip install --disable-pip-version-check -r worker/requirements.txt
 
       - name: Process one queued simulation
         env:
