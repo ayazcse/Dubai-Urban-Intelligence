@@ -442,3 +442,91 @@ def get_simulation_metrics(run_id: str):
                 order by time_step_seconds nulls first, metric_name
             """, (run_id,))
             return {"run": run, "metrics": cur.fetchall()}
+
+
+# Emergency & Civil Protection registry.
+# Scenario runs are queued for a future validated evacuation engine; no route or
+# safety result is fabricated by this API.
+@app.get("/api/v1/emergency/scenarios")
+def list_emergency_scenarios():
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                select id, name, hazard_type, description, scenario_config,
+                       is_template, created_at, updated_at
+                from public.emergency_scenarios
+                order by hazard_type, name
+                limit 100
+            """)
+            return cur.fetchall()
+
+
+@app.get("/api/v1/emergency/shelters")
+def list_emergency_shelters(
+    verified_only: bool = True,
+    west: float | None = None,
+    south: float | None = None,
+    east: float | None = None,
+    north: float | None = None,
+    limit: int = 500,
+):
+    if limit < 1 or limit > 1000:
+        raise HTTPException(status_code=400, detail="limit must be between 1 and 1000")
+    bounds = (west, south, east, north)
+    if any(value is not None for value in bounds):
+        if any(value is None for value in bounds):
+            raise HTTPException(status_code=400, detail="west, south, east and north must be supplied together")
+        if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
+            raise HTTPException(status_code=400, detail="Invalid bounding box")
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                select id, name, shelter_type, capacity_people, accessibility,
+                       verified, verification_source,
+                       case when geom is null then null else ST_AsGeoJSON(geom)::json end as geometry
+                from public.emergency_shelters
+                where (%s = false or verified = true)
+                  and (%s is null or geom && extensions.ST_MakeEnvelope(%s,%s,%s,%s,4326))
+                order by verified desc, name
+                limit %s
+            """, (not verified_only, west, west, south, east, north, limit))
+            return cur.fetchall()
+
+
+@app.post("/api/v1/emergency/scenarios/{scenario_id}/runs")
+def queue_evacuation_run(
+    scenario_id: str,
+    payload: dict[str, Any] | None = None,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    require_write_key(x_api_key)
+    metadata = payload or {}
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("select id from public.emergency_scenarios where id = %s", (scenario_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Emergency scenario not found")
+            cur.execute("""
+                insert into public.evacuation_runs (scenario_id, engine, status, input_metadata)
+                values (%s, 'evacuation-planner', 'queued', %s::jsonb)
+                returning id, scenario_id, engine, status, requested_at
+            """, (scenario_id, json.dumps(metadata)))
+            return cur.fetchone()
+
+
+@app.get("/api/v1/emergency/runs")
+def list_evacuation_runs(limit: int = 50):
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=400, detail="limit must be between 1 and 200")
+    with database_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                select r.id, r.scenario_id, s.name as scenario_name, s.hazard_type,
+                       r.engine, r.status, r.requested_at, r.started_at,
+                       r.finished_at, r.results_summary, r.error_summary
+                from public.evacuation_runs r
+                join public.emergency_scenarios s on s.id = r.scenario_id
+                order by r.requested_at desc
+                limit %s
+            """, (limit,))
+            return cur.fetchall()
