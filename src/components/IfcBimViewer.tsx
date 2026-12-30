@@ -22,6 +22,7 @@ function readValue(value: any): string {
 export default function IfcBimViewer() {
   const viewportRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<EngineState | null>(null);
+  const modelRef = useRef<any>(null);
   const [engineReady, setEngineReady] = useState(false);
   const [engineError, setEngineError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -34,6 +35,8 @@ export default function IfcBimViewer() {
   const [selectedElement, setSelectedElement] = useState<Record<string, any> | null>(null);
   const [selectedLabel, setSelectedLabel] = useState("");
   const [busyProperties, setBusyProperties] = useState(false);
+  const [viewMode, setViewMode] = useState<"exterior" | "interior">("exterior");
+  const [viewChanging, setViewChanging] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -116,6 +119,8 @@ export default function IfcBimViewer() {
           progressCallback: (value: number) => setProgress(Math.max(0, Math.min(100, Math.round(value * 100)))),
         },
       });
+      modelRef.current = model;
+      setViewMode("exterior");
       // Frame the imported IFC around its actual geometry instead of a fixed origin.
       // This prevents small or offset IFC models from appearing as tiny objects.
       try {
@@ -145,6 +150,33 @@ export default function IfcBimViewer() {
       setModelError(error instanceof Error ? error.message : "IFC could not be parsed. Check that the file is valid IFC.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const applyViewMode = async (nextMode: "exterior" | "interior") => {
+    const engine = engineRef.current;
+    const model = modelRef.current;
+    if (!engine || !model || viewChanging) return;
+    setViewChanging(true);
+    setModelError("");
+    try {
+      await model.resetVisible();
+      if (nextMode === "interior") {
+        // Cutaway view hides shell-defining IFC classes so interior slabs,
+        // stairs, doors, windows, columns and MEP elements can be inspected.
+        const shellCategories = ["IFCWALL", "IFCWALLSTANDARDCASE", "IFCCURTAINWALL", "IFCROOF"];
+        for (const category of shellCategories) {
+          const grouped = await model.getItemsOfCategories([new RegExp("^" + category + "$")]);
+          const ids = Object.values(grouped).flat() as number[];
+          if (ids.length) await model.setVisible(ids, false);
+        }
+      }
+      await engine.fragments.core.update(true);
+      setViewMode(nextMode);
+    } catch (error) {
+      setModelError(error instanceof Error ? error.message : "Could not change the IFC visibility mode.");
+    } finally {
+      setViewChanging(false);
     }
   };
 
@@ -214,6 +246,12 @@ export default function IfcBimViewer() {
         } catch (error) { setModelError(error instanceof Error ? error.message : "Sample IFC unavailable"); }
       }}>Load sample IFC</button>
       <span className="ifc-local-note">Your selected file is parsed in this browser; it is not uploaded to a server.</span>
+    </div>
+    <div className="ifc-view-modes">
+      <span>MODEL VIEW</span>
+      <button type="button" className={viewMode === "exterior" ? "active" : ""} disabled={!modelName || loading || viewChanging} onClick={() => void applyViewMode("exterior")}>Exterior / full model</button>
+      <button type="button" className={viewMode === "interior" ? "active" : ""} disabled={!modelName || loading || viewChanging} onClick={() => void applyViewMode("interior")}>Interior cutaway</button>
+      <small>{viewChanging ? "Updating IFC visibility…" : viewMode === "interior" ? "Roof and wall systems hidden to expose the building interior." : "Full IFC model visible, including walls and roof."}</small>
     </div>
     {loading && <div className="ifc-progress"><div><span>Converting IFC to interactive 3D fragments</span><b>{progress}%</b></div><div className="ifc-progress-track"><i style={{ width: progress + "%" }}/></div></div>}
     {(engineError || modelError) && <div className="ifc-error">{engineError || modelError}</div>}
