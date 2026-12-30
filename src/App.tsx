@@ -378,9 +378,9 @@ export default function App() {
   }, [selectedRouteIndex, routeData]);
 
   useEffect(() => {
-    if (!liveTraffic || !mapReady) return;
+    if (!liveTraffic || !gisLoaded) return;
     vehicleLayerRef.current?.setTrafficFeatures(liveTraffic.features ?? []);
-  }, [liveTraffic, mapReady]);
+  }, [liveTraffic, gisLoaded]);
 
   useEffect(() => {
     const map = mapRef.current;
