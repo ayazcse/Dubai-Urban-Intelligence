@@ -64,7 +64,8 @@ def platform_status():
         "capabilities": {
             "geospatial_database": bool(os.getenv("DATABASE_URL")),
             "live_traffic": bool(os.getenv("TOMTOM_API_KEY")),
-            "sumo_simulation_engine": True,
+            "sumo_simulation_engine": bool(os.getenv("DATABASE_URL")),
+            "traffic_aware_routing": bool(os.getenv("TOMTOM_API_KEY")),
             "browser_ifc_viewer": True,
             "server_side_bim_ingestion": False,
         },
