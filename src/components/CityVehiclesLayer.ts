@@ -1,4 +1,4 @@
-import maplibregl, { MercatorCoordinate, type CustomLayerInterface, type Map as MapLibreMap } from "maplibre-gl";
+import { MercatorCoordinate, type CustomLayerInterface, type Map as MapLibreMap } from "maplibre-gl";
 import * as THREE from "three";
 
 type RoadFeature = {
